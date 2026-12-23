@@ -7531,10 +7531,10 @@ index 0000000000000000000000000000000000000000..77f48cd52cf6f15397937dde3f3c8cda
 +}
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/mod/ModRegistry.java b/TMessagesProj/src/main/java/org/telegram/messenger/mod/ModRegistry.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..38081c93913a273739bcb153e3646ff68d45adcf
+index 0000000000000000000000000000000000000000..1f68a1d823fef0be02e5d9012d33a525ac06f1b1
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/mod/ModRegistry.java
-@@ -0,0 +1,660 @@
+@@ -0,0 +1,680 @@
 +package org.telegram.messenger.mod;
 +
 +import android.content.Context;
@@ -7806,6 +7806,26 @@ index 0000000000000000000000000000000000000000..38081c93913a273739bcb153e3646ff6
 +                    found.text = message.message;
 +                    break;
 +                }
++            }
++            // Card posts may push the badge list out of the recent history window.
++            if(found.text==null && messages.size()>=HISTORY){
++                TLRPC.TL_messages_search search=new TLRPC.TL_messages_search();
++                search.peer=MessagesController.getInputPeer(chat);
++                search.q="SKgram badges";
++                search.filter=new TLRPC.TL_inputMessagesFilterEmpty();
++                search.limit=20;
++                ConnectionsManager.getInstance(account).sendRequest(search,(answer,failure)->{
++                    if(!(answer instanceof TLRPC.messages_Messages)){
++                        result.done(null,errorText(failure));return;
++                    }
++                    for(TLRPC.Message m:((TLRPC.messages_Messages)answer).messages){
++                        if(m!=null && m.id>found.id && m.message!=null && m.message.startsWith(HEADER)){
++                            found.id=m.id;found.text=m.message;
++                        }
++                    }
++                    result.done(found,null);
++                });
++                return;
 +            }
 +            result.done(found, null);
 +        });
@@ -27343,10 +27363,10 @@ index 3985d89ad7df03d2d82e5df47b9b1450ad397e32..4b0ef8407ae66dcb4bd18ef44dde709f
              req1.last_name = user.last_name = lastNameEdit.getText().toString();
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardPost.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardPost.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..1878c55e173a5974873da68368176d4dbb3d0240
+index 0000000000000000000000000000000000000000..ec439aed0d7ee5ab015e3d1de9c606dff20c6cd4
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardPost.java
-@@ -0,0 +1,181 @@
+@@ -0,0 +1,163 @@
 +package org.telegram.ui.Wallet;
 +
 +import android.graphics.Bitmap;
@@ -27365,45 +27385,35 @@ index 0000000000000000000000000000000000000000..1878c55e173a5974873da68368176d4d
 +import org.telegram.tgnet.TLRPC;
 +
 +import java.io.File;
-+import java.util.regex.Matcher;
-+import java.util.regex.Pattern;
-+
-+/** Look up art in the public profile channel or via a legacy bio reference.
-+ * No arbitrary URL fetches, no auto-join, and no profile edits by the viewer. */
++/** Public channel lookup only: no join, no profile changes. */
 +final class CardPost implements NotificationCenter.NotificationCenterDelegate {
-+    private static final Pattern MARKER=Pattern.compile("(?i)(?:^|\\s)SK:([a-z][a-z0-9_]{3,31})/([1-9][0-9]{0,9})(?=\\s|$)");
-+    private static final Pattern LINK=Pattern.compile("(?i)^(?:https?://)?(?:t\\.me/)?([a-z][a-z0-9_]{3,31})/([1-9][0-9]{0,9})(?:\\?[^\\s]*)?$");
-+    static String marker(String link){
-+        Matcher m=LINK.matcher(link.trim());
-+        if(!m.matches() || Long.parseLong(m.group(2))>Integer.MAX_VALUE)return null;
-+        return "SK:"+m.group(1)+"/"+m.group(2);
++    static final String CHANNEL="skg1400632244_list";
++    static String key(long uid){return "SKgramCard"+uid;}
++    interface Resolved { void accept(TLRPC.Chat chat); }
++    static void resolve(int account,Resolved callback){
++        TLRPC.TL_contacts_resolveUsername req=new TLRPC.TL_contacts_resolveUsername();
++        req.username=CHANNEL;
++        ConnectionsManager.getInstance(account).sendRequest(req,(answer,error)->
++            new Handler(Looper.getMainLooper()).post(()->{
++                if(answer instanceof TLRPC.TL_contacts_resolvedPeer){
++                    TLRPC.TL_contacts_resolvedPeer peer=(TLRPC.TL_contacts_resolvedPeer)answer;
++                    for(TLRPC.Chat chat:peer.chats){
++                        if(peer.peer!=null && chat.id==peer.peer.channel_id && chat.broadcast &&
++                           ChatObject.isChannel(chat) && CHANNEL.equalsIgnoreCase(ChatObject.getPublicUsername(chat))){
++                            MessagesController.getInstance(account).putChat(chat,false);
++                            callback.accept(chat);return;
++                        }
++                    }
++                }
++                callback.accept(null);
++            }));
 +    }
-+    static String reference(int account,long uid){
-+        TLRPC.UserFull user=MessagesController.getInstance(account).getUserFull(uid);
-+        if(user==null || user.about==null)return null;
-+        Matcher m=MARKER.matcher(user.about);
-+        return m.find()?marker(m.group(1)+"/"+m.group(2)):null;
++    static boolean writable(TLRPC.Chat chat){
++        return chat!=null && (chat.creator || chat.admin_rights!=null && chat.admin_rights.post_messages);
 +    }
-+    private static final String TAG="#SKgramCard";
-+    static TLRPC.Chat channel(int account,long uid){
-+        MessagesController mc=MessagesController.getInstance(account);
-+        TLRPC.UserFull info=mc.getUserFull(uid);
-+        if(info==null || info.personal_channel_id<=0)return null;
-+        TLRPC.Chat chat=mc.getChat(info.personal_channel_id);
-+        if(chat==null || !chat.broadcast || !ChatObject.isChannel(chat) ||
-+                android.text.TextUtils.isEmpty(ChatObject.getPublicUsername(chat)))return null;
-+        return chat;
-+    }
-+    static void warmUp(int account,long uid,int guid){
-+        MessagesController mc=MessagesController.getInstance(account);
-+        if(mc.getUserFull(uid)==null || channel(account,uid)==null)
-+            mc.loadFullUser(UserConfig.getInstance(account).getCurrentUser(),guid,true);
-+    }
-+    static boolean enqueue(int account,long uid,long channelId,File png){
-+        TLRPC.Chat chat=channel(account,uid);
-+        if(chat==null || !chat.creator || chat.id!=channelId ||
-+                UserConfig.getInstance(account).getClientUserId()!=uid || !png.isFile() ||
-+                png.length()==0 || png.length()>MAX)return false;
++    static boolean enqueue(int account,long uid,TLRPC.Chat chat,File png){
++        if(!writable(chat) || uid<=0 || UserConfig.getInstance(account).getClientUserId()!=uid ||
++           !png.isFile() || png.length()==0 || png.length()>MAX)return false;
 +        TLRPC.TL_document doc=new TLRPC.TL_document();
 +        doc.date=ConnectionsManager.getInstance(account).getCurrentTime();
 +        doc.file_reference=new byte[0];
@@ -27413,7 +27423,7 @@ index 0000000000000000000000000000000000000000..1878c55e173a5974873da68368176d4d
 +        filename.file_name="SKgram-card.png";
 +        doc.attributes.add(filename);
 +        SendMessagesHelper.SendMessageParams params=SendMessagesHelper.SendMessageParams.of(
-+            doc,null,png.getAbsolutePath(),-channelId,null,null,TAG,null,null,null,
++            doc,null,png.getAbsolutePath(),-chat.id,null,null,"#"+key(uid),null,null,null,
 +            false,0,0,0,null,null,false);
 +        SendMessagesHelper.getInstance(account).sendMessage(params);
 +        return true;
@@ -27421,65 +27431,57 @@ index 0000000000000000000000000000000000000000..1878c55e173a5974873da68368176d4d
 +
 +    private static final long MAX=4L*1024*1024;
 +    private final int account;
-+    private final CardStudio.Result result;
++    interface Result { void accept(Bitmap art,boolean reset,int date); }
++    private final Result result;
 +    private final Handler handler=new Handler(Looper.getMainLooper());
 +    private final Runnable timeout=()->finish(null);
 +    private boolean finished,listening,decoding;
 +    private File file;
 +    private String name;
 +
-+    CardPost(int a,CardStudio.Result r){account=a;result=r;}
-+    void fetch(String ref){
-+        Matcher m=MARKER.matcher(ref);
-+        if(!m.matches()){finish(null);return;}
-+        int post=Integer.parseInt(m.group(2));
++    CardPost(int a,Result r){account=a;result=r;}
++    private boolean reset;
++    private int date;
++    void fetch(long uid){
 +        handler.postDelayed(timeout,18000);
-+        TLRPC.TL_contacts_resolveUsername resolve=new TLRPC.TL_contacts_resolveUsername();
-+        resolve.username=m.group(1);
-+        ConnectionsManager.getInstance(account).sendRequest(resolve,(answer,error)->handler.post(()->{
++        resolve(account,chat->{
 +            if(finished)return;
-+            if(answer instanceof TLRPC.TL_contacts_resolvedPeer){
-+                TLRPC.TL_contacts_resolvedPeer peer=(TLRPC.TL_contacts_resolvedPeer)answer;
-+                for(TLRPC.Chat chat:peer.chats){
-+                    if(peer.peer!=null && peer.peer.channel_id==chat.id && ChatObject.isChannel(chat) && chat.broadcast){
-+                        loadPost(chat,post);return;
-+                    }
-+                }
-+            }
-+            finish(null);
-+        }));
++            if(chat==null){finish(null);return;}
++            TLRPC.TL_messages_search search=new TLRPC.TL_messages_search();
++            search.peer=MessagesController.getInputPeer(chat);
++            search.q=key(uid);
++            search.filter=new TLRPC.TL_inputMessagesFilterEmpty();
++            search.limit=12;
++            ConnectionsManager.getInstance(account).sendRequest(search,(answer,error)->
++                handler.post(()->receive(chat,uid,answer)));
++        });
 +    }
-+    void latest(TLRPC.Chat chat){
-+        handler.postDelayed(timeout,18000);
-+        TLRPC.TL_messages_search search=new TLRPC.TL_messages_search();
-+        search.peer=MessagesController.getInputPeer(chat);
-+        search.q="SKgramCard";
-+        search.filter=new TLRPC.TL_inputMessagesFilterDocument();
-+        search.limit=8;
-+        ConnectionsManager.getInstance(account).sendRequest(search,(answer,error)->
-+                handler.post(()->receive(chat,0,answer)));
++    static TLRPC.Message newest(TLRPC.Chat chat,long uid,TLRPC.messages_Messages list){
++        String tag="#"+key(uid);
++        TLRPC.Message hit=null;
++        for(TLRPC.Message m:list.messages){
++            if(m==null || m.peer_id==null || m.peer_id.channel_id!=chat.id || m.id<=0)continue;
++            if((tag.equals(m.message) || (tag+" reset").equals(m.message)) &&
++                (hit==null || m.id>hit.id))hit=m;
++        }
++        return hit;
 +    }
-+    private void loadPost(TLRPC.Chat chat,int post){
-+        TLRPC.TL_channels_getMessages req=new TLRPC.TL_channels_getMessages();
-+        req.channel=MessagesController.getInputChannel(chat);
-+        req.id.add(post);
-+        ConnectionsManager.getInstance(account).sendRequest(req,(answer,error)->handler.post(()->receive(chat,post,answer)));
-+    }
-+    private void receive(TLRPC.Chat chat,int post,Object answer){
++    private void receive(TLRPC.Chat chat,long uid,Object answer){
 +            if(finished)return;
 +            if(answer instanceof TLRPC.messages_Messages){
-+                for(TLRPC.Message msg:((TLRPC.messages_Messages)answer).messages){
-+                    if(msg.peer_id==null || msg.peer_id.channel_id!=chat.id)continue;
-+                    if(post==0 ? !TAG.equals(msg.message) : msg.id!=post)continue;
++                TLRPC.Message msg=newest(chat,uid,(TLRPC.messages_Messages)answer);
++                if(msg!=null){
++                    date=msg.date;
++                    if(msg.message.endsWith(" reset")){reset=true;finish(null);return;}
 +                    TLRPC.Document doc=MessageObject.getDocument(msg);
-+                    if(doc==null || doc.size<=0 || doc.size>MAX || !"image/png".equalsIgnoreCase(doc.mime_type))continue;
-+                    if(post==0 && !"SKgram-card.png".equalsIgnoreCase(FileLoader.getDocumentFileName(doc)))continue;
-+                    MessagesController.getInstance(account).putChat(chat,true);
++                    if(doc==null || doc.size<=0 || doc.size>MAX || !"image/png".equalsIgnoreCase(doc.mime_type)){finish(null);return;}
++                    if(!"SKgram-card.png".equalsIgnoreCase(FileLoader.getDocumentFileName(doc))){finish(null);return;}
++
 +                    FileLoader loader=FileLoader.getInstance(account);
 +                    file=loader.getPathToAttach(doc,true);
 +                    if(file!=null && file.isFile() && file.length()==doc.size){decode();return;}
 +                    name=FileLoader.getAttachFileName(doc);
-+                    if(name==null)break;
++                    if(name==null){finish(null);return;}
 +                    NotificationCenter nc=NotificationCenter.getInstance(account);
 +                    nc.addObserver(this,NotificationCenter.fileLoaded);
 +                    nc.addObserver(this,NotificationCenter.fileLoadFailed);
@@ -27525,20 +27527,22 @@ index 0000000000000000000000000000000000000000..1878c55e173a5974873da68368176d4d
 +            nc.removeObserver(this,NotificationCenter.fileLoaded);
 +            nc.removeObserver(this,NotificationCenter.fileLoadFailed);
 +        }
-+        result.accept(b);
++        result.accept(b,reset,date);
 +    }
 +}
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardStudio.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardStudio.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..70fbfae375070dab777a38a8dbd73446065c461d
+index 0000000000000000000000000000000000000000..38b7b1edbd429632fa229ed779c864bbe88204ea
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardStudio.java
-@@ -0,0 +1,689 @@
+@@ -0,0 +1,622 @@
 +package org.telegram.ui.Wallet;
 +
 +import android.app.Activity;
 +import org.telegram.tgnet.TLRPC;
-+import org.telegram.messenger.ChatObject;
++import org.telegram.messenger.UserConfig;
++import org.telegram.messenger.MessagesController;
++import org.telegram.tgnet.ConnectionsManager;
 +import android.app.Dialog;
 +import org.telegram.messenger.mod.ModPanel;
 +import android.content.Intent;
@@ -27550,8 +27554,8 @@ index 0000000000000000000000000000000000000000..70fbfae375070dab777a38a8dbd73446
 +import android.widget.*;
 +import org.telegram.ui.ActionBar.BaseFragment;
 +import java.io.*;
-+import java.net.HttpURLConnection;
-+import java.net.URL;
++
++
 +import java.util.ArrayList;
 +import java.util.concurrent.Executors;
 +import java.util.concurrent.ExecutorService;
@@ -27560,22 +27564,20 @@ index 0000000000000000000000000000000000000000..70fbfae375070dab777a38a8dbd73446
 +
 +/** Background pixels only. This class has no wallet or transaction data. */
 +public final class CardStudio {
-+    private static final String HOST = "@@CARD_HOST@@", BOT = "@@CARD_BOT@@";
-+    public static boolean enabled() { return HOST.startsWith("https://") && BOT.startsWith("@") && !BOT.contains("@@"); }
-+    private static final int W=1008,H=615, PICK=28431, EXPORT=28432;
++    private static final int W=1008,H=615, PICK=28431;
 +    private static final ExecutorService IO=Executors.newSingleThreadExecutor();
 +    static final ExecutorService NET=Executors.newFixedThreadPool(2);
 +    interface Result { void accept(Bitmap b); }
 +    public static void logout(android.content.Context context,long id){
 +        if(id<=0)return;
-+        context.getSharedPreferences("card-studio",0).edit().remove("shared"+id).remove("auto"+id).apply();
++        context.getSharedPreferences("card-studio",0).edit().remove("shared"+id).remove("auto"+id).remove("savedAt"+id).apply();
 +        IO.execute(()->{
 +            new File(context.getNoBackupFilesDir(),"card-link-"+id).delete();
 +            file(context,id).delete();
 +        });
 +    }
 +    public static boolean visible(android.content.Context a,int account,long id){
-+        return enabled() || CardPost.channel(account,id)!=null || CardPost.reference(account,id)!=null || a!=null && a.getSharedPreferences("card-studio",0).getBoolean("shared"+id,false);
++        return id>0;
 +    }
 +    private static AtomicFile file(android.content.Context a,long id) {
 +        return new AtomicFile(new File(a.getFilesDir(),"sk-background-"+id+".png"));
@@ -27596,60 +27598,26 @@ index 0000000000000000000000000000000000000000..70fbfae375070dab777a38a8dbd73446
 +    }
 +    static void load(Activity a,int account,long id,boolean own,Result done) {
 +        if(id<=0){done.accept(null);return;}
-+        boolean hasLocal=file(a,id).getBaseFile().isFile();
-+        if(hasLocal && (own || prefs(a).getBoolean("shared"+id,false))){
-+            loadStored(a,id,own,done);return;
-+        }
-+        String ref=CardPost.reference(account,id);
-+        TLRPC.Chat channel=CardPost.channel(account,id);
-+        Result fallback=b->{
-+            if(a.isFinishing() || a.isDestroyed())return;
-+            if(b!=null)done.accept(b);
-+            else loadStored(a,id,own,done);
-+        };
-+        if(channel!=null){
-+            new CardPost(account,b->{
-+                if(a.isFinishing() || a.isDestroyed())return;
-+                if(b==null && ref!=null)new CardPost(account,fallback).fetch(ref);
-+                else fallback.accept(b);
-+            }).latest(channel);
-+        }else if(ref!=null)new CardPost(account,fallback).fetch(ref);
-+        else loadStored(a,id,own,done);
++        load(a,account,id,own,done,false);
 +    }
-+    private static void loadStored(Activity a,long id,boolean own,Result done) {
-+        boolean local=(own || prefs(a).getBoolean("shared"+id,false)) && (file(a,id).getBaseFile().exists() || !enabled());
-+        if(!local && !enabled()){done.accept(null);return;}
-+        if(id<=0) return;
-+        (local?IO:NET).execute(()->{
-+            Bitmap b=null;
-+            try {
-+                if(local) {
-+                    b=flatten(decode(a,id));
-+                } else {
-+                    HttpURLConnection con=(HttpURLConnection)new URL(HOST+"/cards/"+id+".jpg").openConnection();
-+                    con.setConnectTimeout(5000);
-+                    con.setReadTimeout(6000);
-+                    con.setInstanceFollowRedirects(false);
-+                    try {
-+                        if(con.getResponseCode()==200 && con.getContentLength()<=1048576) {
-+                            try(InputStream in=con.getInputStream(); ByteArrayOutputStream out=new ByteArrayOutputStream()){
-+                                byte[] buf=new byte[8192]; int n;
-+                                while((n=in.read(buf))!=-1) {
-+                                    if(out.size()+n>1048576) throw new IOException();
-+                                    out.write(buf,0,n);
-+                                }
-+                                byte[] data=out.toByteArray();
-+                                BitmapFactory.Options o=new BitmapFactory.Options();
-+                                o.inJustDecodeBounds=true;
-+                                BitmapFactory.decodeByteArray(data,0,data.length,o);
-+                                if(o.outWidth==W && o.outHeight==H) b=BitmapFactory.decodeByteArray(data,0,data.length);
-+                            }
-+                        }
-+                    } finally { con.disconnect(); }
-+                }
-+            } catch(Exception ignored) {}
-+            Bitmap result=b;
-+            a.runOnUiThread(()->{if(!a.isFinishing() && !a.isDestroyed()) done.accept(result);});
++    static void load(Activity a,int account,long id,boolean own,Result done,boolean keepOnError){
++        boolean local=own || prefs(a).getBoolean("shared"+id,false);
++        int savedAt=prefs(a).getInt("savedAt"+id,0);
++        new CardPost(account,(art,reset,date)->{
++            if(a.isFinishing() || a.isDestroyed())return;
++            if((art!=null || reset) && (savedAt==0 || date>=savedAt)){
++                done.accept(art);
++            }else if(local && (!keepOnError || savedAt>date)){
++                loadStored(a,id,done);
++            }else if(!keepOnError)done.accept(null);
++        }).fetch(id);
++    }
++    private static void loadStored(Activity a,long id,Result done){
++        IO.execute(()->{
++            Bitmap art=null;
++            try{art=flatten(decode(a,id));}catch(IOException ignored){}
++            Bitmap result=art;
++            a.runOnUiThread(()->{if(!a.isFinishing() && !a.isDestroyed())done.accept(result);});
 +        });
 +    }
 +    public static void showPublic(Activity a,int account,long id) {
@@ -27704,11 +27672,11 @@ index 0000000000000000000000000000000000000000..70fbfae375070dab777a38a8dbd73446
 +    private final Dialog dialog;
 +    private final Board board;
 +    private final LinearLayout panel;
-+    private Bitmap background,exporting,baseInk;
++    private Bitmap background,baseInk;
 +    private int tool;
 +    private float zoom=1,dx,dy;
 +    private SeekBar zoomBar;
-+    private CheckBox auto;
++
 +    private LinearLayout modes;
 +    private final Paint filter=new Paint(Paint.FILTER_BITMAP_FLAG);
 +    private void mode(int k){
@@ -27797,7 +27765,7 @@ index 0000000000000000000000000000000000000000..70fbfae375070dab777a38a8dbd73446
 +    public static String title(){return t("Дизайн картки","Дизайн карты","Card design");}
 +    CardStudio(BaseFragment f,long userId,Result callback){
 +        fragment=f; a=f.getParentActivity(); id=userId; saved=callback;
-+        CardPost.warmUp(f.getCurrentAccount(),id,f.getClassGuid());
++
 +        dialog=new Dialog(a,android.R.style.Theme_Material_NoActionBar);
 +        ScrollView scroll=new ScrollView(a);
 +        scroll.setBackgroundColor(0xff0c1323);
@@ -27871,60 +27839,39 @@ index 0000000000000000000000000000000000000000..70fbfae375070dab777a38a8dbd73446
 +            public void onStartTrackingTouch(SeekBar s){}
 +            public void onStopTrackingTouch(SeekBar s){}
 +        });panel.addView(slider,-1,dp(48));
-+        label(t("Збережений фон видно в цьому застосунку. Для інших телефонів опублікуй його в каналі профілю.",
-+                "Сохранённый фон виден в этом приложении. Для других устройств опубликуй его в канале профиля.",
-+                "Saved artwork is available in this app. Publish to your profile channel for other devices."),14);
-+        button(panel,t("Зберегти й опублікувати","Сохранить и опубликовать","Save and publish"),this::channelPrompt)
-+            .setBackground(pill(0xff2858bb,18));
-+        auto=new CheckBox(a);auto.setTextColor(Color.WHITE);
-+        if(enabled()){
-+            label(t("Для всіх пристроїв отримай /link у ","Для всех устройств получи /link у ","For all devices get /link from ")+BOT,14);
-+            button(panel,t("Підключити публікацію","Подключить публикацию","Connect publishing"),this::pair);
-+            auto.setText(t("Публікувати фон за моїм ID під час збереження","Публиковать фон по моему ID при сохранении","Publish my background by user ID on save"));
-+            auto.setChecked(prefs(a).getBoolean("auto"+id,false) && keyFile().exists());
-+            panel.addView(auto,-1,-2);
-+            label(t("Доступно всім за посиланням. Вимкнення не видаляє опублікований фон. Видалити — /delete",
-+                "Доступно всем по ссылке. Отключение не удаляет опубликованный фон. Удалить — /delete",
-+                "Public by URL. Disabling sync keeps existing uploads. Delete with /delete"),13);
-+        }
-+        label(t("На інших пристроях через Telegram","На других устройствах через Telegram","Across devices via Telegram"),15);
-+        button(panel,t("Інший канал • посилання","Другой канал • ссылка","Other channel • link"),this::postHelp);
-+        button(panel,t("Зберегти","Сохранить","Save"),this::save).setBackground(pill(0xff345edc,18));
-+        button(panel,t("Експорт фону PNG","Экспорт фона PNG","Export background PNG"),()->{
-+            if(original){error();return;}
-+            exporting=render();
-+            launch(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/png").putExtra(Intent.EXTRA_TITLE,"SKgram-card.png"),EXPORT);
-+        });
-+        button(panel,t("Закрити","Закрыть","Close"),dialog::dismiss);
++        LinearLayout layout=new LinearLayout(a);
++        layout.setOrientation(LinearLayout.VERTICAL);
++        layout.setBackgroundColor(0xff0c1323);
++        LinearLayout top=new LinearLayout(a);
++        top.setGravity(Gravity.CENTER_VERTICAL);
++        top.setPadding(dp(10),dp(8),dp(10),dp(6));
++        View titleView=panel.getChildAt(0);
++        panel.removeView(titleView);
++        ((TextView)titleView).setTextSize(18);
++        top.addView(titleView,new LinearLayout.LayoutParams(0,-2,1));
++        button(top,t("Зберегти","Сохранить","Save"),this::save).setBackground(pill(0xff345edc,18));
++        layout.addView(top,-1,-2);
++        TextView hint=new TextView(a);
++        hint.setTextSize(12);hint.setTextColor(0xffb7c8e4);hint.setPadding(dp(16),0,dp(16),dp(6));
++        hint.setText(t("За наявності прав фон та ID буде опубліковано в @","При наличии прав фон и ID будут опубликованы в @","With posting rights your artwork and ID will be public in @")+CardPost.CHANNEL);
++        layout.addView(hint,-1,-2);
 +        dialog.setOnDismissListener(d -> {
 +            generation++;
 +            baseInk=null; background=null;
-+            exporting=null;
++
 +            paths.clear();
 +            pens.clear();
 +        });
 +        if(a.getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_PORTRAIT){
-+            LinearLayout layout=new LinearLayout(a);
-+            layout.setOrientation(LinearLayout.VERTICAL);
-+            layout.setBackgroundColor(0xff0c1323);
-+            LinearLayout top=new LinearLayout(a);
-+            top.setGravity(Gravity.CENTER_VERTICAL);
-+            top.setPadding(dp(10),dp(8),dp(10),dp(6));
-+            View titleView=panel.getChildAt(0);
-+            panel.removeView(titleView);
-+            ((TextView)titleView).setTextSize(18);
-+            top.addView(titleView,new LinearLayout.LayoutParams(0,-2,1));
-+            button(top,t("Зберегти","Сохранить","Save"),this::save).setBackground(pill(0xff345edc,18));
-+            layout.addView(top,-1,-2);
 +            panel.removeView(board);
 +            int maxW=Math.min(a.getResources().getDisplayMetrics().widthPixels-dp(26),
 +                    (int)(a.getResources().getDisplayMetrics().heightPixels*.46f));
 +            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(maxW,-2);
 +            lp.gravity=Gravity.CENTER_HORIZONTAL;
 +            layout.addView(board,lp);
-+            layout.addView(scroll,new LinearLayout.LayoutParams(-1,0,1f));
-+            dialog.setContentView(layout);
-+        }else dialog.setContentView(scroll);
++        }
++        layout.addView(scroll,new LinearLayout.LayoutParams(-1,0,1f));
++        dialog.setContentView(layout);
 +        dialog.show();
 +    }
 +    boolean showing(){return dialog.isShowing();}
@@ -27933,120 +27880,115 @@ index 0000000000000000000000000000000000000000..70fbfae375070dab777a38a8dbd73446
 +    private void launch(Intent i,int code){
 +        try{ fragment.startActivityForResult(i,code); }catch(Exception e){error();}
 +    }
-+    private File keyFile(){
-+        return new File(a.getNoBackupFilesDir(),"card-link-"+id);
-+    }
 +    private void notice(String text){
 +        a.runOnUiThread(()->Toast.makeText(a.getApplicationContext(),text,Toast.LENGTH_LONG).show());
-+    }
-+    private void postHelp(){
-+        EditText link=new EditText(a);
-+        link.setSingleLine();link.setHint("https://t.me/channel/123");
-+        new ModPanel(a,t("Картка у профілі","Карта в профиле","Profile card"),true)
-+            .note(t("1. Експортуй PNG і надішли як файл у свій публічний канал.\n2. Скопіюй посилання на допис сюди.\n3. Встав отриманий код у «Про себе» окремим рядком. Фон доступний публічно. Для оновлення заміни файл у дописі.",
-+                "1. Экспортируй PNG и отправь как файл в свой публичный канал.\n2. Скопируй ссылку на пост сюда.\n3. Вставь полученный код в «О себе» отдельной строкой. Фон публичный. Для обновления замени файл в посте.",
-+                "1. Export PNG and post as a file in your public channel.\n2. Paste the post link here.\n3. Paste the copied code on its own line in your bio. Artwork is public. Replace the file in the post to update it."))
-+            .content(link)
-+            .action(t("Скопіювати код","Скопировать код","Copy code"),true,()->{
-+                String code=CardPost.marker(link.getText().toString());
-+                if(code==null){link.setError("https://t.me/channel/123");return false;}
-+                android.content.ClipboardManager clipboard=(android.content.ClipboardManager)a.getSystemService(Activity.CLIPBOARD_SERVICE);
-+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("SKgram",code));
-+                notice(t("Додай у «Про себе» ","Добавь в «О себе» ","Add to your bio ")+code);
-+                return true;
-+            }).cancelButton().show();
-+    }
-+    private void pair(){
-+        EditText field=new EditText(a);field.setSingleLine();field.setHint("/link • "+BOT);
-+        field.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
-+        new ModPanel(a,BOT+" · /link",true)
-+            .note(t("Встав одноразовий код від бота.","Вставь одноразовый код от бота.","Paste the one-time code from the bot."))
-+            .content(field).action(t("Підключити","Подключить","Connect"),true,()->{
-+                String code=field.getText().toString().trim();
-+                if(!code.matches("[a-f0-9]{24}")){field.setError(t("Перевір код","Проверь код","Check the code"));return false;}
-+                IO.execute(()->{
-+                    try{
-+                        String key=post("pair",code,new byte[0]);
-+                        if(!key.matches("[a-f0-9]{64}"))throw new IOException();
-+                        try(FileOutputStream out=new FileOutputStream(keyFile())){
-+                            out.write(key.getBytes("US-ASCII"));
-+                        }
-+                        notice(t("Підключено. Увімкни публікацію й збережи.","Подключено. Включи публикацию и сохрани.","Connected. Enable publishing and save."));
-+                    }catch(Exception ex){notice(t("Перевір код і акаунт","Проверь код и аккаунт","Check code and account"));}
-+                });
-+                return true;
-+            }).cancelButton().show();
-+    }
-+    private String post(String action,String key,byte[] bytes)throws IOException{
-+        HttpURLConnection c=(HttpURLConnection)new URL(HOST+"/"+action+"/"+id).openConnection();
-+        try{
-+            c.setRequestMethod("POST");c.setDoOutput(true);c.setInstanceFollowRedirects(false);
-+            c.setRequestProperty("Authorization","Bearer "+key);
-+            c.setRequestProperty("Content-Type","application/octet-stream");
-+            c.setConnectTimeout(6000);c.setReadTimeout(10000);c.setFixedLengthStreamingMode(bytes.length);
-+            try(OutputStream out=c.getOutputStream()){out.write(bytes);}
-+            if(c.getResponseCode()!=200)throw new IOException();
-+            try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
-+                int n;while((n=in.read())!=-1){if(out.size()>64)throw new IOException();out.write(n);}
-+                return out.toString("US-ASCII");
-+            }
-+        }finally{c.disconnect();}
-+    }
-+    private void publish(Bitmap b){
-+        try{
-+            String key;
-+            try(DataInputStream in=new DataInputStream(new FileInputStream(keyFile()))){
-+                byte[] buf=new byte[64];in.readFully(buf);key=new String(buf,"US-ASCII");
-+            }
-+            ByteArrayOutputStream bytes=new ByteArrayOutputStream();
-+            if(b!=null && !b.compress(Bitmap.CompressFormat.PNG,100,bytes))throw new IOException();
-+            if(!"OK".equals(post(b==null?"remove":"publish",key,bytes.toByteArray())))throw new IOException();
-+            notice(b==null?t("Публічну картку видалено","Публичная карта удалена","Public card removed"):
-+                t("Картку опубліковано","Карта опубликована","Card published"));
-+        }catch(Exception ex){
-+            notice(t("Збережено локально. Синхронізація не вдалася. Перевір мережу або /link і збережи ще раз.",
-+                "Сохранено локально. Проверь сеть или /link и сохрани снова.",
-+                "Saved locally. Sync failed. Check connection or /link and save again."));
-+        }
 +    }
 +    private Bitmap layered(){
 +        Bitmap b=Bitmap.createBitmap(W,H*2,Bitmap.Config.ARGB_8888);
 +        Canvas c=new Canvas(b);c.save();c.clipRect(0,0,W,H);drawBase(c);c.restore();
 +        c.translate(0,H);c.clipRect(0,0,W,H);strokes(c);return b;
 +    }
-+    private Bitmap render(){return flatten(layered());}
++    private void crop(Bitmap src){
++        Dialog picker=new Dialog(a,android.R.style.Theme_Material_NoActionBar);
++        LinearLayout box=new LinearLayout(a);
++        box.setOrientation(LinearLayout.VERTICAL);
++        box.setBackgroundColor(0xff0c1323);
++        TextView hint=new TextView(a);
++        hint.setPadding(dp(16),dp(12),dp(16),dp(8));
++        hint.setTextColor(Color.WHITE);
++        hint.setText(t("Перемісти рамку або потягни за кут","Перемести рамку или потяни за угол","Move the frame or drag a corner"));
++        box.addView(hint);
++        class Frame extends View {
++            final RectF photo=new RectF(),rect=new RectF();
++            final Paint pen=new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
++            final float aspect=W/(float)H;
++            float px,py,ax,ay;
++            int sx,sy;
++            Frame(){super(CardStudio.this.a);}
++            protected void onSizeChanged(int w,int h,int oldW,int oldH){
++                float scale=Math.min(Math.max(1,w-dp(32))/(float)src.getWidth(),Math.max(1,h-dp(32))/(float)src.getHeight());
++                float x=scale*src.getWidth()/2,y=scale*src.getHeight()/2;
++                photo.set(w/2f-x,h/2f-y,w/2f+x,h/2f+y);
++                float radius=Math.min(x,y*aspect);
++                rect.set(w/2f-radius,h/2f-radius/aspect,w/2f+radius,h/2f+radius/aspect);
++            }
++            protected void onDraw(Canvas c){
++                c.drawBitmap(src,null,photo,filter);
++                c.save();c.clipRect(rect,Region.Op.DIFFERENCE);c.drawColor(0x99000000);c.restore();
++                pen.setStyle(Paint.Style.STROKE);pen.setStrokeWidth(dp(1));pen.setColor(Color.WHITE);
++                c.drawRect(rect,pen);
++                pen.setColor(0x65ffffff);
++                for(int i=1;i<=2;i++){
++                    float x=rect.left+i*rect.width()/3,y=rect.top+i*rect.height()/3;
++                    c.drawLine(x,rect.top,x,rect.bottom,pen);c.drawLine(rect.left,y,rect.right,y,pen);
++                }
++                pen.setColor(Color.WHITE);pen.setStyle(Paint.Style.FILL);
++                for(int i=0;i<4;i++)c.drawCircle((i&1)==0?rect.left:rect.right,i<2?rect.top:rect.bottom,dp(6),pen);
++            }
++            public boolean onTouchEvent(MotionEvent e){
++                float x=e.getX(),y=e.getY();
++                if(e.getActionMasked()==MotionEvent.ACTION_DOWN){
++                    px=x;py=y;
++                    sx=x<rect.centerX()?-1:1;sy=y<rect.centerY()?-1:1;
++                    ax=sx<0?rect.right:rect.left;ay=sy<0?rect.bottom:rect.top;
++                    if(Math.abs(x-(sx<0?rect.left:rect.right))>Math.min(dp(26),rect.width()*.34f) ||
++                       Math.abs(y-(sy<0?rect.top:rect.bottom))>Math.min(dp(26),rect.height()*.34f))sx=0;
++                }else if(e.getActionMasked()==MotionEvent.ACTION_MOVE){
++                    if(sx==0){
++                        rect.offset(Math.max(photo.left-rect.left,Math.min(x-px,photo.right-rect.right)),
++                                    Math.max(photo.top-rect.top,Math.min(y-py,photo.bottom-rect.bottom)));
++                    }else{
++                        float limit=Math.min(sx<0?ax-photo.left:photo.right-ax,(sy<0?ay-photo.top:photo.bottom-ay)*aspect);
++                        float w=Math.min(limit,Math.max(dp(64),((x-ax)*sx+(y-ay)*sy/aspect)/(1+1/(aspect*aspect))));
++                        rect.set(ax,ay,ax+sx*w,ay+sy*w/aspect);rect.sort();
++                    }
++                    px=x;py=y;invalidate();
++                }
++                return true;
++            }
++            void apply(){
++                if(rect.isEmpty() || !showing())return;
++                Bitmap result=Bitmap.createBitmap(W,H,Bitmap.Config.ARGB_8888);
++                Canvas canvas=new Canvas(result);
++                canvas.scale(W/rect.width(),H/rect.height());
++                canvas.translate(-rect.left,-rect.top);
++                canvas.drawBitmap(src,null,photo,filter);
++                replace(result);mode(0);picker.dismiss();
++            }
++        }
++        Frame frame=new Frame();
++        box.addView(frame,new LinearLayout.LayoutParams(-1,0,1));
++        LinearLayout actions=new LinearLayout(a);
++        actions.setGravity(Gravity.CENTER);
++        button(actions,t("Назад","Назад","Back"),picker::dismiss);
++        button(actions,t("Готово","Готово","Done"),frame::apply).setBackground(pill(0xff345edc,18));
++        box.addView(actions,-1,-2);
++        picker.setContentView(box);picker.show();
++    }
++
 +    private void strokes(Canvas c){
 +        if(baseInk!=null)c.drawBitmap(baseInk,0,0,null);
 +        for(int i=0;i<paths.size();i++)c.drawPath(paths.get(i),pens.get(i));
 +    }
-+    private void channelPrompt(){
-+        if(original){notice(t("Спочатку вибери фон","Сначала выбери фон","Select a background first"));return;}
-+        int account=fragment.getCurrentAccount();
-+        TLRPC.Chat chat=CardPost.channel(account,id);
-+        if(chat==null || !chat.creator){
-+            CardPost.warmUp(account,id,fragment.getClassGuid());
-+            new ModPanel(a,t("Канал профілю","Канал профиля","Profile channel"),true)
-+                .note(t("Додай свій публічний канал у налаштуваннях профілю Telegram і відкрий картку знову. Або скористайся посиланням на допис.",
-+                    "Добавь свой публичный канал в настройках профиля Telegram и открой карту снова. Или используй ссылку на пост.",
-+                    "Link a public channel you own in Telegram profile settings, then reopen the card. Or use a public post link."))
-+                .action(t("Як додати посилання","Как добавить ссылку","Use a post link"),true,()->{postHelp();return true;})
-+                .cancelButton().show();
-+            return;
-+        }
-+        final long target=chat.id;
-+        new ModPanel(a,"@"+ChatObject.getPublicUsername(chat),true)
-+            .note(t("У каналі з’явиться публічний допис із фоном без балансу й QR. Його побачать підписники. Кожна публікація додає новий допис. Щоб прибрати фон, видали всі дописи #SKgramCard.",
-+                "В канале появится публичный пост с фоном без баланса и QR. Его увидят подписчики. Каждая публикация добавляет новый пост. Чтобы убрать фон, удали все посты #SKgramCard.",
-+                "A public post with only your artwork will be visible to subscribers. Each publish adds a post. Delete all #SKgramCard posts to remove it."))
-+            .action(t("Опублікувати фон","Опубликовать фон","Publish artwork"),true,()->{saveConfirmed(false,target);return true;})
-+            .cancelButton().show();
++    private void sync(Bitmap art,int account){
++        String local=t("Збережено локально","Сохранено локально","Saved locally");
++        CardPost.resolve(account,chat->{
++            if(chat==null || UserConfig.getInstance(account).getClientUserId()!=id){notice(local);return;}
++            if(!CardPost.writable(chat)){
++                notice(local+t(" • немає прав публікації"," • нет прав на публикацию"," • no channel posting rights"));return;
++            }
++            if(art==null){
++                TLRPC.TL_messages_sendMessage req=new TLRPC.TL_messages_sendMessage();
++                req.peer=MessagesController.getInputPeer(chat);
++                req.message="#"+CardPost.key(id)+" reset";
++                req.random_id=org.telegram.messenger.Utilities.random.nextLong();
++                req.silent=true;
++                ConnectionsManager.getInstance(account).sendRequest(req,(response,error)->
++                    notice(error==null && response!=null?t("Фон скинуто","Фон сброшен","Background reset"):local));
++            }else IO.execute(()->sendToChannel(art,chat,account));
++        });
 +    }
-+    private void save(){
-+        boolean publish=enabled() && auto.isChecked();
-+        if(publish && !keyFile().exists()){pair();return;}
-+        saveConfirmed(publish,0);
-+    }
-+    private void sendToChannel(Bitmap art,long channelId,int account){
++    private void sendToChannel(Bitmap art,TLRPC.Chat chat,int account){
 +        File temp=null;
 +        try{
 +            temp=File.createTempFile("sk-card-", ".png",a.getCacheDir());
@@ -28056,7 +27998,7 @@ index 0000000000000000000000000000000000000000..70fbfae375070dab777a38a8dbd73446
 +            File png=temp;
 +            a.runOnUiThread(()->{
 +                boolean queued=false;
-+                try{queued=CardPost.enqueue(account,id,channelId,png);}catch(RuntimeException ignored){}
++                try{queued=CardPost.enqueue(account,id,chat,png);}catch(RuntimeException ignored){}
 +                if(!queued)png.delete();
 +                notice(queued?t("Фон у черзі на надсилання. Перевір допис у каналі.","Фон в очереди на отправку. Проверь пост в канале.","Artwork queued. Check the channel post."):
 +                    t("Збережено локально. Не вдалося надіслати.","Сохранено локально. Не удалось отправить.","Saved locally. Could not send."));
@@ -28066,9 +28008,10 @@ index 0000000000000000000000000000000000000000..70fbfae375070dab777a38a8dbd73446
 +            notice(t("Збережено лише локально","Сохранено только локально","Saved locally only"));
 +        }
 +    }
-+    private void saveConfirmed(boolean publish,long channelId){
++    private void save(){
 +        if(busy)return;
 +        int account=fragment.getCurrentAccount();
++        if(id<=0 || UserConfig.getInstance(account).getClientUserId()!=id){error();return;}
 +        generation++;
 +        Bitmap layers=original?null:layered();
 +        Bitmap b=flatten(layers);
@@ -28084,11 +28027,10 @@ index 0000000000000000000000000000000000000000..70fbfae375070dab777a38a8dbd73446
 +                    dest.finishWrite(stream);
 +                }
 +                android.content.SharedPreferences.Editor options=prefs(a).edit().putBoolean("shared"+id,b!=null);
-+                if(channelId==0)options.putBoolean("auto"+id,publish);
++                options.putInt("savedAt"+id,ConnectionsManager.getInstance(account).getCurrentTime());
 +                options.apply();
 +                a.runOnUiThread(()->{if(showing()){saved.accept(b);close();}});
-+                if(channelId!=0 && b!=null)sendToChannel(b,channelId,account);
-+                else if(publish)publish(b);
++                a.runOnUiThread(()->sync(b,account));
 +            }catch(Exception e){
 +                if(stream!=null)dest.failWrite(stream);
 +                a.runOnUiThread(()->{busy=false;dialog.setCancelable(true);error();});
@@ -28096,23 +28038,16 @@ index 0000000000000000000000000000000000000000..70fbfae375070dab777a38a8dbd73446
 +        });
 +    }
 +    boolean result(int code,int result,Intent data){
-+        if(code!=PICK && code!=EXPORT)return false;
-+        Bitmap snapshot=exporting; exporting=null;
++        if(code!=PICK)return false;
++
 +        if(result!=Activity.RESULT_OK || data==null || data.getData()==null)return true;
 +        Uri uri=data.getData();
 +        if(!"content".equals(uri.getScheme())) {error();return true;}
 +        int token=++generation;
 +        IO.execute(()->{
 +            try{
-+                if(code==EXPORT){
-+                    try(OutputStream out=a.getContentResolver().openOutputStream(uri,"wt")){
-+                        if(snapshot==null || !snapshot.compress(Bitmap.CompressFormat.PNG,100,out))throw new IOException();
-+                    }
-+                    a.runOnUiThread(()->Toast.makeText(a,t("PNG збережено","PNG сохранён","PNG saved"),Toast.LENGTH_SHORT).show());
-+                }else{
-+                    Bitmap b=photo(uri);
-+                    a.runOnUiThread(()->{if(showing() && token==generation){replace(b);mode(0);}});
-+                }
++                Bitmap b=photo(uri);
++                a.runOnUiThread(()->{if(showing() && token==generation)crop(b);});
 +            }catch(Exception | OutOfMemoryError e){a.runOnUiThread(this::error);}
 +        });return true;
 +    }
@@ -28373,22 +28308,35 @@ index 6e097674876fe465b16e26905823e9dd30194440..2038c8263baca641bb40d4ee4ebbd277
          }
      }
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletCardComponent.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletCardComponent.java
-index 3d18eedaa0488958e22b935af3cc9d84d2352403..e056b46265ae8490826e11dad2b6eef2eb3cf12f 100644
+index 3d18eedaa0488958e22b935af3cc9d84d2352403..a95a208b51483582ccf2ababd26457767783e3b4 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletCardComponent.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletCardComponent.java
-@@ -75,6 +75,23 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
+@@ -75,6 +75,36 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
      private final Matrix targetTransformMatrix = new Matrix();
      private final Matrix inverseTargetTransformMatrix = new Matrix();
      private View cardView;
 +    private boolean hasPaper;
 +    private int paperRequest;
 +
-+    void loadPaper(android.app.Activity activity, int account, long id, boolean own) {
-+        if (activity == null) return;
-+        int request = ++paperRequest;
-+        CardStudio.load(activity, account, id, own, b -> {
-+            if (request == paperRequest) applyPaper(b);
-+        });
++    private Runnable paperRefresh;
++
++    void loadPaper(android.app.Activity activity,int account,long id,boolean own){
++        if(paperRefresh!=null)removeCallbacks(paperRefresh);
++        if(activity==null || id<=0)return;
++        paperRefresh=new Runnable(){
++            @Override public void run(){
++                if(activity.isDestroyed() || activity.isFinishing() || paperRefresh!=this)return;
++                removeCallbacks(this);
++                if(isShown() || paperRequest==0){
++                    int request=++paperRequest;
++                    CardStudio.load(activity,account,id,own,b->{
++                        if(request==paperRequest && paperRefresh==this)applyPaper(b);
++                    },hasPaper);
++                }
++                if(isAttachedToWindow())postDelayed(this,60000);
++            }
++        };
++        paperRefresh.run();
 +    }
 +
 +    void applyPaper(android.graphics.Bitmap b) {
@@ -28400,7 +28348,7 @@ index 3d18eedaa0488958e22b935af3cc9d84d2352403..e056b46265ae8490826e11dad2b6eef2
      private FrameLayout frontFace;
      private OnClickListener cardClickListener;
      private final TextView cardHolderView;
-@@ -362,7 +379,7 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
+@@ -362,7 +392,7 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
          cardNumberPaint.setTextSize(9.7f * scale * px);
          cardNumberPaint.setTextAlign(Paint.Align.CENTER);
          // Same ink as the 2D and 3D engraving.
@@ -28409,6 +28357,22 @@ index 3d18eedaa0488958e22b935af3cc9d84d2352403..e056b46265ae8490826e11dad2b6eef2
                  : WalletGiftPalette.cardNumberColor(stickerStyle));
          final Paint.FontMetrics metrics = cardNumberPaint.getFontMetrics();
          final float baseline = -(metrics.ascent + metrics.descent) * .5f, gap = 5.6f * scale * px;
+@@ -601,6 +631,7 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
+     @Override
+     protected void onAttachedToWindow() {
+         super.onAttachedToWindow();
++        if(paperRefresh!=null){removeCallbacks(paperRefresh);postDelayed(paperRefresh,60000);}
+         final View parent = getParent() instanceof View ? (View) getParent() : null;
+         if (parent != null) {
+             parent.setTranslationZ(dp(16));
+@@ -620,6 +651,7 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
+         if (parent != null) {
+             parent.setTranslationZ(0.0f);
+         }
++        if(paperRefresh!=null)removeCallbacks(paperRefresh);
+         super.onDetachedFromWindow();
+         if (wallet != null) {
+             NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.walletUpdate);
 diff --git a/TMessagesProj/src/main/res/drawable-nodpi/sk_splash_icon.png b/TMessagesProj/src/main/res/drawable-nodpi/sk_splash_icon.png
 new file mode 100644
 index 0000000000000000000000000000000000000000..ba566666f14559b80d56c6c4fca6fbc9ab2a5aac

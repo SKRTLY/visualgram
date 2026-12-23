@@ -3,6 +3,9 @@ name: Build SKgram APK
 # Запускається вручну: вкладка Actions -> Build SKgram APK -> Run workflow
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['telegram-mod.patch']
 
 jobs:
   build:
@@ -249,30 +252,12 @@ jobs:
           git apply --whitespace=nowarn "../$PATCH"
           echo "Changed files: $(git status --short | wc -l)"
 
-      - name: Configure optional card gallery
-        env:
-          CARD_HOST: ${{ vars.CARD_HOST }}
-          CARD_BOT: ${{ vars.CARD_BOT }}
+      - name: Check SKgram shared card channel
         run: |
-          python3 - <<'PY'
-          import os, pathlib, re
-          host = os.environ['CARD_HOST'].strip().rstrip('/')
-          bot = os.environ['CARD_BOT'].strip().lstrip('@')
-          p = pathlib.Path('telegram/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardStudio.java')
-          if not p.exists() or 'private void channelPrompt(' not in p.read_text():
-              raise SystemExit('Для цієї збірки потрібен telegram-mod.patch Мод v4')
-          if host or bot:
-              if not re.fullmatch(r'https://[a-zA-Z0-9.-]+', host) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{1,28}bot', bot, re.I):
-                  raise SystemExit('Set both CARD_HOST (https://domain) and CARD_BOT (username)')
-              p.write_text(p.read_text().replace('@@CARD_HOST@@',host).replace('@@CARD_BOT@@','@'+bot))
-              message = 'Мод v4 • налаштовано галерею. Перевірте сервер через /link у @' + bot
-          else:
-              message = 'Мод v4 • для різних пристроїв доступний допис #SKgramCard у публічному каналі профілю Telegram. Сервер не обов’язковий.'
-          print(message)
-          if os.getenv('GITHUB_STEP_SUMMARY'):
-              with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as out:
-                  print(message, file=out)
-          PY
+          cd telegram/TMessagesProj/src/main/java/org/telegram/ui/Wallet
+          grep -q 'CHANNEL="skg1400632244_list"' CardPost.java
+          grep -q 'void crop(Bitmap src)' CardStudio.java
+          test "$(grep -c 'this::save)' CardStudio.java)" = 1
 
       - name: Firebase config (for push notifications)
         env:
