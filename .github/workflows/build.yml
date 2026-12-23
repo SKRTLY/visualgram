@@ -3,6 +3,9 @@ name: Build SKgram APK
 # Запускається вручну: вкладка Actions -> Build SKgram APK -> Run workflow
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['telegram-mod.patch']
 
 jobs:
   build:
@@ -259,15 +262,15 @@ jobs:
           host = os.environ['CARD_HOST'].strip().rstrip('/')
           bot = os.environ['CARD_BOT'].strip().lstrip('@')
           p = pathlib.Path('telegram/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardStudio.java')
-          if not p.exists() or 'private void saveConfirmed(' not in p.read_text():
-              raise SystemExit('Для цієї збірки потрібен telegram-mod.patch CardStudio v2')
+          if not p.exists() or 'private void postHelp(' not in p.read_text():
+              raise SystemExit('Для цієї збірки потрібен telegram-mod.patch Мод v3')
           if host or bot:
               if not re.fullmatch(r'https://[a-zA-Z0-9.-]+', host) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{1,28}bot', bot, re.I):
                   raise SystemExit('Set both CARD_HOST (https://domain) and CARD_BOT (username)')
               p.write_text(p.read_text().replace('@@CARD_HOST@@',host).replace('@@CARD_BOT@@','@'+bot))
-              message = 'CardStudio v2 • налаштовано галерею. Перевірте сервер через /link у @' + bot
+              message = 'Мод v3 • налаштовано галерею. Перевірте сервер через /link у @' + bot
           else:
-              message = 'CardStudio v2 • локальний режим для акаунтів на цьому телефоні. Для інших пристроїв потрібні сервер, CARD_HOST і CARD_BOT.'
+              message = 'Мод v3 • для різних пристроїв доступний публічний допис Telegram і код у профілі. Сервер не обов’язковий.'
           print(message)
           if os.getenv('GITHUB_STEP_SUMMARY'):
               with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as out:
