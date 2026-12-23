@@ -12821,7 +12821,7 @@ index 9f567754cd82661f6d492ef013ac662b795897f0..e4a169185db27eb2f6dd6606b333909e
          checkScrollForLoad(false);
          if (wasPaused) {
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
-index 64cc01d7fd3b3c4ad82841bcdfaa45ba416179dd..80e259bad5365e57b72d7ece5ea353072dfd9c26 100644
+index 64cc01d7fd3b3c4ad82841bcdfaa45ba416179dd..21117ea1c206aaa2754e72c0002d9a59e525ec83 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
 @@ -302,7 +302,6 @@ import org.telegram.ui.Components.chat.layouts.ChatActivityChannelButtonsLayout;
@@ -12832,7 +12832,7 @@ index 64cc01d7fd3b3c4ad82841bcdfaa45ba416179dd..80e259bad5365e57b72d7ece5ea35307
  import org.telegram.utils.glass.source.GlassSource;
  import org.telegram.utils.glass.source.GlassSourceBitmap;
  import org.telegram.utils.glass.source.GlassSourceRenderNode;
-@@ -455,9 +454,15 @@ public class ChatActivity extends BaseFragment implements
+@@ -455,9 +454,18 @@ public class ChatActivity extends BaseFragment implements
  
      private FrameLayout chatInputBubbleContainer;
      private FrameLayout chatInputInAppContainer;
@@ -12844,12 +12844,15 @@ index 64cc01d7fd3b3c4ad82841bcdfaa45ba416179dd..80e259bad5365e57b72d7ece5ea35307
 +
 +    private int modPanelColor() {
 +        boolean dark = themeDelegate != null ? themeDelegate.isDark() : Theme.isCurrentThemeDark();
-+        return dark ? 0xff191a1e : 0xfff7f8fb;
++        // Both ends use the same neutral tint. Keep text readable at the lowest bubble opacity.
++        int opacity = Math.max(20, Math.min(100, org.telegram.messenger.mod.ModSettings.getBubbleAlphaPercent()));
++        int alpha = dark ? 136 + (opacity - 20) * 3 / 4 : 192 + (opacity - 20) / 2;
++        return ColorUtils.setAlphaComponent(dark ? 0xff101521 : 0xfff7f8fb, alpha);
 +    }
      protected ChatActivityEnterView chatActivityEnterView;
      private ChatActivityEnterTopView chatActivityEnterTopView;
      private ChatReplyContainer replyLayout;
-@@ -486,6 +491,7 @@ public class ChatActivity extends BaseFragment implements
+@@ -486,6 +494,7 @@ public class ChatActivity extends BaseFragment implements
      private ThanosEffect chatListThanosEffect;
      private ChatListViewPaddingsAnimator chatListViewPaddingsAnimator;
      private ChatListRecyclerView chatListView;
@@ -12857,7 +12860,7 @@ index 64cc01d7fd3b3c4ad82841bcdfaa45ba416179dd..80e259bad5365e57b72d7ece5ea35307
      private ChatListItemAnimator chatListItemAnimator;
      private GridLayoutManagerFixed chatLayoutManager;
      private ChatActivityAdapter chatAdapter;
-@@ -1048,6 +1054,9 @@ public class ChatActivity extends BaseFragment implements
+@@ -1048,6 +1057,9 @@ public class ChatActivity extends BaseFragment implements
      private FrameLayout videoPlayerContainer;
      private ChatMessageCell drawLaterRoundProgressCell;
      private AspectRatioFrameLayout aspectRatioFrameLayout;
@@ -12867,7 +12870,7 @@ index 64cc01d7fd3b3c4ad82841bcdfaa45ba416179dd..80e259bad5365e57b72d7ece5ea35307
      private TextureView videoTextureView;
      private boolean scrollToVideo;
      private Path aspectPath;
-@@ -2964,6 +2973,7 @@ public class ChatActivity extends BaseFragment implements
+@@ -2964,6 +2976,7 @@ public class ChatActivity extends BaseFragment implements
              .add(NotificationCenter.didLoadSendAsPeers)
              .add(NotificationCenter.closeChatActivity)
              .add(NotificationCenter.messagesDeleted)
@@ -12875,7 +12878,7 @@ index 64cc01d7fd3b3c4ad82841bcdfaa45ba416179dd..80e259bad5365e57b72d7ece5ea35307
              .add(NotificationCenter.historyCleared)
              .add(NotificationCenter.messageReceivedByServer)
              .add(NotificationCenter.messageReceivedByAck)
-@@ -3662,23 +3672,10 @@ public class ChatActivity extends BaseFragment implements
+@@ -3662,23 +3675,10 @@ public class ChatActivity extends BaseFragment implements
          blurredBackgroundColorProvider = new BlurredBackgroundColorProviderThemed(themeDelegate, Theme.key_chat_messagePanelBackground) {
              @Override
              public int getBackgroundColor() {
@@ -12902,7 +12905,7 @@ index 64cc01d7fd3b3c4ad82841bcdfaa45ba416179dd..80e259bad5365e57b72d7ece5ea35307
          };
          blurredBackgroundColorProvider.setCompactOutlineKey(Theme.key_chat_compact_inputGlassOutline);
          // the bottom buttons' glass: as the input field's, with an outline of its own
-@@ -4647,7 +4644,7 @@ public class ChatActivity extends BaseFragment implements
+@@ -4647,7 +4647,7 @@ public class ChatActivity extends BaseFragment implements
  
          actionBar.setupGlass(
              glassBackgroundDrawableFactory,
@@ -12911,7 +12914,7 @@ index 64cc01d7fd3b3c4ad82841bcdfaa45ba416179dd..80e259bad5365e57b72d7ece5ea35307
              ChatObject.isForum(currentChat));
          setupHeaderMenuOverlay(parentView);
  
-@@ -7141,13 +7138,18 @@ public class ChatActivity extends BaseFragment implements
+@@ -7141,13 +7141,18 @@ public class ChatActivity extends BaseFragment implements
          });
          glassEngine.addScrolledView(chatListView);
  
@@ -12932,7 +12935,7 @@ index 64cc01d7fd3b3c4ad82841bcdfaa45ba416179dd..80e259bad5365e57b72d7ece5ea35307
          contentView.addView(chatActivityFadeView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
  
          if (getDialogId() != getUserConfig().getClientUserId()) {
-@@ -7949,7 +7951,7 @@ public class ChatActivity extends BaseFragment implements
+@@ -7949,7 +7954,7 @@ public class ChatActivity extends BaseFragment implements
              hashtagSearchTabs.setTabs(searchViewPager.createTabsView(true, ViewPagerFixed.SELECTOR_TYPE_BUBBLE_STYLE));
              hashtagSearchTabs.setPadding(0, dp(7.66f), 0, dp(7.66f));
              hashtagSearchTabs.setBackground(glassBackgroundDrawableFactory.create(hashtagSearchTabs)
@@ -12941,7 +12944,7 @@ index 64cc01d7fd3b3c4ad82841bcdfaa45ba416179dd..80e259bad5365e57b72d7ece5ea35307
                  .setRadius(dp(18)).setPadding(dp(7f)));
  
              contentView.addView(hashtagSearchTabs, LayoutHelper.createFrameMarginPx(LayoutHelper.MATCH_PARENT, 50, Gravity.FILL_HORIZONTAL | Gravity.TOP, 0, -dp(5), 0, 0));
-@@ -9164,7 +9166,7 @@ public class ChatActivity extends BaseFragment implements
+@@ -9164,7 +9169,7 @@ public class ChatActivity extends BaseFragment implements
  
          checkUi_topPanelLayoutWidth();
          topPanelLayout.setBlurredBackground(glassBackgroundDrawableFactory.create(topPanelLayout)
@@ -12950,7 +12953,7 @@ index 64cc01d7fd3b3c4ad82841bcdfaa45ba416179dd..80e259bad5365e57b72d7ece5ea35307
              .setRadius(dp(18))
              .setPadding(dp(7)));
  
-@@ -10641,8 +10643,8 @@ public class ChatActivity extends BaseFragment implements
+@@ -10641,8 +10646,8 @@ public class ChatActivity extends BaseFragment implements
              checkUi_topFade();
          });
  
@@ -12961,7 +12964,7 @@ index 64cc01d7fd3b3c4ad82841bcdfaa45ba416179dd..80e259bad5365e57b72d7ece5ea35307
  
          int index = 8;
          topicsTabs.setCurrentTopic(getTopicId());
-@@ -12806,6 +12808,26 @@ public class ChatActivity extends BaseFragment implements
+@@ -12806,6 +12811,26 @@ public class ChatActivity extends BaseFragment implements
      }
  
  
@@ -12988,7 +12991,7 @@ index 64cc01d7fd3b3c4ad82841bcdfaa45ba416179dd..80e259bad5365e57b72d7ece5ea35307
      private TextureView createTextureView(boolean add) {
          if (parentLayout == null) {
              return null;
-@@ -12818,6 +12840,18 @@ public class ChatActivity extends BaseFragment implements
+@@ -12818,6 +12843,18 @@ public class ChatActivity extends BaseFragment implements
                      super.setTranslationY(translationY);
                      contentView.invalidate();
                  }
@@ -13007,7 +13010,7 @@ index 64cc01d7fd3b3c4ad82841bcdfaa45ba416179dd..80e259bad5365e57b72d7ece5ea35307
              };
              videoPlayerContainer.setOutlineProvider(new ViewOutlineProvider() {
                  @Override
-@@ -12837,6 +12871,8 @@ public class ChatActivity extends BaseFragment implements
+@@ -12837,6 +12874,8 @@ public class ChatActivity extends BaseFragment implements
              });
              videoPlayerContainer.setClipToOutline(true);
              videoPlayerContainer.setWillNotDraw(false);
@@ -13016,7 +13019,7 @@ index 64cc01d7fd3b3c4ad82841bcdfaa45ba416179dd..80e259bad5365e57b72d7ece5ea35307
  
              aspectRatioFrameLayout = new AspectRatioFrameLayout(getParentActivity());
              aspectRatioFrameLayout.setBackgroundColor(0);
-@@ -12854,7 +12890,12 @@ public class ChatActivity extends BaseFragment implements
+@@ -12854,7 +12893,12 @@ public class ChatActivity extends BaseFragment implements
              parent = null;
          }
          if (parent == null) {
@@ -13030,7 +13033,7 @@ index 64cc01d7fd3b3c4ad82841bcdfaa45ba416179dd..80e259bad5365e57b72d7ece5ea35307
          }
          videoPlayerContainer.setTag(null);
          aspectRatioFrameLayout.setDrawingReady(false);
-@@ -13317,6 +13358,12 @@ public class ChatActivity extends BaseFragment implements
+@@ -13317,6 +13361,12 @@ public class ChatActivity extends BaseFragment implements
                      if (editingMessageObject != null && editingMessageObject.messageOwner != null) {
                          editingMessageObject.messageOwner.invert_media = invertMedia;
                      }
@@ -13043,7 +13046,7 @@ index 64cc01d7fd3b3c4ad82841bcdfaa45ba416179dd..80e259bad5365e57b72d7ece5ea35307
                      if (button == 8 || button == 7 || button == 4 && !chatAttachAlert.getPhotoLayout().getSelectedPhotos().isEmpty()) {
                          if (chatAttachAlert != null && button != 8) {
                              chatAttachAlert.dismiss(true);
-@@ -13434,6 +13481,95 @@ public class ChatActivity extends BaseFragment implements
+@@ -13434,6 +13484,95 @@ public class ChatActivity extends BaseFragment implements
          }
      }
  
@@ -13139,7 +13142,7 @@ index 64cc01d7fd3b3c4ad82841bcdfaa45ba416179dd..80e259bad5365e57b72d7ece5ea35307
      public boolean needEnterText() {
          boolean keyboardVisible = chatActivityEnterView.isKeyboardVisible();
          if (keyboardVisible) {
-@@ -16674,6 +16810,7 @@ public class ChatActivity extends BaseFragment implements
+@@ -16674,6 +16813,7 @@ public class ChatActivity extends BaseFragment implements
                      float translationY = messageCell.getY() + messageCell.getPaddingTop() + imageReceiver.getImageY() + chatListView.getY() - videoPlayerContainer.getTop();
                      videoPlayerContainer.setTranslationY(translationY);
                      FrameLayout.LayoutParams layoutParams = (FrameLayout.LayoutParams) videoPlayerContainer.getLayoutParams();
@@ -13147,7 +13150,7 @@ index 64cc01d7fd3b3c4ad82841bcdfaa45ba416179dd..80e259bad5365e57b72d7ece5ea35307
                      if (messageObject.isRoundVideo()) {
                          videoPlayerContainer.setTag(R.id.parent_tag, null);
                          if (layoutParams.width != AndroidUtilities.roundPlayingMessageSize(isSideMenued(), isCompactMode()) || layoutParams.height != AndroidUtilities.roundPlayingMessageSize(isSideMenued(), isCompactMode())) {
-@@ -18470,24 +18607,25 @@ public class ChatActivity extends BaseFragment implements
+@@ -18470,24 +18610,27 @@ public class ChatActivity extends BaseFragment implements
              };
          }
  
@@ -13155,6 +13158,8 @@ index 64cc01d7fd3b3c4ad82841bcdfaa45ba416179dd..80e259bad5365e57b72d7ece5ea35307
 +                new org.telegram.utils.glass.source.GlassSourceColor();
 +
 +        void modUpdateGlass() {
++            if (blurredBackgroundColorProvider != null) blurredBackgroundColorProvider.updateColors();
++            if (blurredBackgroundButtonsColorProvider != null) blurredBackgroundButtonsColorProvider.updateColors();
 +            if (getBackgroundImage() != null) {
 +                onUpdateBackgroundDrawable(getBackgroundImage());
 +            }
@@ -13174,7 +13179,7 @@ index 64cc01d7fd3b3c4ad82841bcdfaa45ba416179dd..80e259bad5365e57b72d7ece5ea35307
 -
 -            navbarContentSourceWallpaper.setSource(source);
 +            // Only controls receive a flat source. The underlying video remains continuous.
-+            modPanelSource.setColor(modPanelColor());
++            modPanelSource.setColor(Color.TRANSPARENT);
 +            shouldHaveLightStatusBarIcons = shouldHaveLightNavigationBarIcons =
 +                    AndroidUtilities.computePerceivedBrightness(modPanelColor()) <= .72f;
 +            navbarContentSourceWallpaper.setSource(modPanelSource);
@@ -13187,31 +13192,84 @@ index 64cc01d7fd3b3c4ad82841bcdfaa45ba416179dd..80e259bad5365e57b72d7ece5ea35307
              if (chatInputViewsContainer != null) {
                  chatInputViewsContainer.invalidate();
              }
-@@ -18789,6 +18927,23 @@ public class ChatActivity extends BaseFragment implements
+@@ -18575,7 +18718,17 @@ public class ChatActivity extends BaseFragment implements
+                 blurCanvas.drawRect(tmpRectF2, Theme.fillingPaint(Theme.multAlpha(getThemedColor(Theme.key_windowBackgroundWhite), searchListVisibilityFactor * 0.85f)));
+             }
  
+-            Blur3Utils.captureRelativeParent(mDrawListImpl, blurCanvas, position, chatListView, this, chatListAlpha);
++            // The glass capture is separate from drawChild. Do not tint the controls
++            // with scrolled-off media, emoji or the poster of a video wallpaper.
++            int captureSave = blurCanvas.save();
++            if (maskChatEdges()) {
++                blurCanvas.clipRect(0, headerEdge(), getWidth(), getHeight() - modInputHeight);
++            }
++            try {
++                Blur3Utils.captureRelativeParent(mDrawListImpl, blurCanvas, position, chatListView, this, chatListAlpha);
++            } finally {
++                blurCanvas.restoreToCount(captureSave);
++            }
+ 
+             if (messagesSearchListView != null) {
+                 Blur3Utils.captureRelativeParent(messagesSearchListView, blurCanvas, position, messagesSearchListView, this, searchListAlpha);
+@@ -18787,8 +18940,57 @@ public class ChatActivity extends BaseFragment implements
+             super.onDraw(canvas);
+         }
+ 
++        private final Paint listEdgeMask = new Paint();
++        private int maskDepth;
++
++        private boolean maskChatEdges() {
++            return actionBar != null && actionBar.getVisibility() == VISIBLE && !isInsideContainer
++                    && !inPreviewMode && !toPullingDownTransition && !switchingFromTopics;
++        }
++
++        private int headerEdge() {
++            return Math.max(0, Math.round(actionBar.getY()) + Math.max(actionBar.getMeasuredHeight(), modHeaderHeight));
++        }
++
++        // Erase only the message layer, never the wallpaper or the glass controls.
++        private void fadeMessages(Canvas canvas, int y, int direction) {
++            int save = canvas.save();
++            canvas.translate(0, y);
++            canvas.scale(1, direction);
++            canvas.drawRect(0, 0, getWidth(), maskDepth, listEdgeMask);
++            canvas.restoreToCount(save);
++        }
++
          @Override
          protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
-+            if (child == chatListView && actionBar != null && actionBar.getVisibility() == VISIBLE
-+                    && !inPreviewMode && !toPullingDownTransition && !switchingFromTopics) {
-+                int save = canvas.save();
-+                // Do not let messages, reactions and timestamps show through the glass header.
-+                int edge=Math.max(0,Math.round(actionBar.getY())+Math.max(actionBar.getMeasuredHeight(),modHeaderHeight));
-+                if (!isInsideContainer) {
-+                    // Keep messages away from the controls without painting over the wallpaper.
-+                    int bottom=getHeight()-modInputHeight;
-+                    if (bottom>edge) canvas.clipRect(0,edge,getWidth(),bottom);
-+                }
-+                try { return drawWithTopicsPush(canvas, child, drawingTime); }
-+                finally { canvas.restoreToCount(save); }
++            if (child != chatListView || !maskChatEdges()) {
++                return drawWithTopicsPush(canvas, child, drawingTime);
 +            }
-+            return drawWithTopicsPush(canvas, child, drawingTime);
++            int top = headerEdge();
++            int bottom = getHeight() - modInputHeight;
++            int depth = Math.min(dp(15), (bottom - top) / 4);
++            if (depth <= 0 || getWidth() == 0) {
++                return drawWithTopicsPush(canvas, child, drawingTime);
++            }
++            if (maskDepth != depth) {
++                maskDepth = depth;
++                listEdgeMask.setShader(new LinearGradient(0, 0, 0, depth, Color.BLACK, Color.TRANSPARENT, Shader.TileMode.CLAMP));
++                listEdgeMask.setXfermode(new android.graphics.PorterDuffXfermode(PorterDuff.Mode.DST_OUT));
++            }
++            int save = canvas.save();
++            try {
++                canvas.clipRect(0, top, getWidth(), bottom);
++                canvas.saveLayer(0, top, getWidth(), bottom, null);
++                boolean redraw = drawWithTopicsPush(canvas, child, drawingTime);
++                if (top > 0) fadeMessages(canvas, top, 1);
++                if (modInputHeight > 0) fadeMessages(canvas, bottom, -1);
++                return redraw;
++            } finally {
++                canvas.restoreToCount(save);
++            }
 +        }
 +
 +        private boolean drawWithTopicsPush(Canvas canvas, View child, long drawingTime) {
              // the topics panel pushes the chat to the left
              // the wallpaper and its top and bottom fades stay: they show behind the panel's rounded corners;
              // the chat's menu stays too: it is opened over the panel, from its button
-@@ -18847,7 +19002,7 @@ public class ChatActivity extends BaseFragment implements
+@@ -18847,7 +19049,7 @@ public class ChatActivity extends BaseFragment implements
                  }
                  canvas.translate(0, -pullingDownOffset - transitionOffset);
                  if (messageObject != null && messageObject.type == MessageObject.TYPE_ROUND_VIDEO) {
@@ -13220,7 +13278,7 @@ index 64cc01d7fd3b3c4ad82841bcdfaa45ba416179dd..80e259bad5365e57b72d7ece5ea35307
                          int x = (int) child.getX() - AndroidUtilities.dp(3);
                          int y = (int) child.getY() - AndroidUtilities.dp(2);
                          canvas.save();
-@@ -19483,7 +19638,7 @@ public class ChatActivity extends BaseFragment implements
+@@ -19483,7 +19685,7 @@ public class ChatActivity extends BaseFragment implements
              return child != null && (child == backgroundView
                  || child == blurredView || child == searchViewPager
                  || child == fireworksOverlay || child == chatActivityFadeView
@@ -13229,7 +13287,7 @@ index 64cc01d7fd3b3c4ad82841bcdfaa45ba416179dd..80e259bad5365e57b72d7ece5ea35307
                  || child == topicsPanel // its dim over the cutout too, the panel under the navigation bar
                  || child instanceof SimpleActionBarMenuOverlay // over the header too: the menus grow out of its buttons
              );
-@@ -21859,6 +22014,8 @@ public class ChatActivity extends BaseFragment implements
+@@ -21859,6 +22061,8 @@ public class ChatActivity extends BaseFragment implements
              postponedScrollToLastMessageQueryIndex = 0;
          }
          ArrayList<MessageObject> messArr = (ArrayList<MessageObject>) args[2];
@@ -13238,7 +13296,7 @@ index 64cc01d7fd3b3c4ad82841bcdfaa45ba416179dd..80e259bad5365e57b72d7ece5ea35307
          layOutWidgetsForSideMenu(messArr);
  
          boolean universalNotify = false;
-@@ -22008,7 +22165,8 @@ public class ChatActivity extends BaseFragment implements
+@@ -22008,7 +22212,8 @@ public class ChatActivity extends BaseFragment implements
          loadsCount++;
          long did = (Long) args[0];
          int loadIndex = did == dialog_id ? 0 : 1;
@@ -13248,7 +13306,7 @@ index 64cc01d7fd3b3c4ad82841bcdfaa45ba416179dd..80e259bad5365e57b72d7ece5ea35307
          int fnid = (Integer) args[4];
          int last_unread_date = (Integer) args[7];
          int load_type = (Integer) args[8];
-@@ -23634,6 +23792,12 @@ public class ChatActivity extends BaseFragment implements
+@@ -23634,6 +23839,12 @@ public class ChatActivity extends BaseFragment implements
              if (updated && chatAdapter != null) {
                  chatAdapter.notifyDataSetChanged(false);
              }
@@ -13261,7 +13319,7 @@ index 64cc01d7fd3b3c4ad82841bcdfaa45ba416179dd..80e259bad5365e57b72d7ece5ea35307
          } else if (id == NotificationCenter.messagesDeleted) {
              boolean scheduled = (Boolean) args[2];
              if (scheduled != (chatMode == MODE_SCHEDULED)) {
-@@ -27813,7 +27977,7 @@ public class ChatActivity extends BaseFragment implements
+@@ -27813,7 +28024,7 @@ public class ChatActivity extends BaseFragment implements
                  BaseFragment fragment = parentLayout.getFragmentStack().get(a);
                  if (fragment != this && fragment instanceof ChatActivity) {
                      ChatActivity chatActivity = (ChatActivity) fragment;
@@ -13270,7 +13328,7 @@ index 64cc01d7fd3b3c4ad82841bcdfaa45ba416179dd..80e259bad5365e57b72d7ece5ea35307
                          hasChatInBack = true;
                          break;
                      }
-@@ -31342,6 +31506,13 @@ public class ChatActivity extends BaseFragment implements
+@@ -31342,6 +31553,13 @@ public class ChatActivity extends BaseFragment implements
      @Override
      public void onResume() {
          super.onResume();
@@ -13284,7 +13342,7 @@ index 64cc01d7fd3b3c4ad82841bcdfaa45ba416179dd..80e259bad5365e57b72d7ece5ea35307
          checkShowBlur(false);
          activityResumeTime = System.currentTimeMillis();
          if (wasPaused && currentUser != null && currentUser.bot && chatMode == MODE_DEFAULT) {
-@@ -38381,7 +38552,7 @@ public class ChatActivity extends BaseFragment implements
+@@ -38381,7 +38599,7 @@ public class ChatActivity extends BaseFragment implements
                      cell.resetPressedLink(-1);
                  }
                  if (!messageObject.isVoice()) {
@@ -13293,7 +13351,7 @@ index 64cc01d7fd3b3c4ad82841bcdfaa45ba416179dd..80e259bad5365e57b72d7ece5ea35307
                  }
              } else if (str.startsWith("tonaddress:")) {
                  didPressTonAddress(cell, url, str.substring(11));
-@@ -47986,7 +48157,8 @@ public class ChatActivity extends BaseFragment implements
+@@ -47986,7 +48204,8 @@ public class ChatActivity extends BaseFragment implements
              + dp(9) + chatInputViewsContainer.getInputBubbleHeight() + dp(7)
              + getTopicTabsSideSize(TopicsTabsView.Position.BOTTOM);
  
@@ -13303,7 +13361,7 @@ index 64cc01d7fd3b3c4ad82841bcdfaa45ba416179dd..80e259bad5365e57b72d7ece5ea35307
  
          int clipBound = contentView.getMeasuredHeight() - (int) inputHeight + dp(36);
          clipBound = androidx.core.math.MathUtils.clamp(clipBound, 0, contentView.getMeasuredHeight());
-@@ -48027,7 +48199,9 @@ public class ChatActivity extends BaseFragment implements
+@@ -48027,7 +48246,9 @@ public class ChatActivity extends BaseFragment implements
          }
          fadeHeight += dp(36 + 7) * getHashtagTabsShownT();
  
@@ -13314,16 +13372,6 @@ index 64cc01d7fd3b3c4ad82841bcdfaa45ba416179dd..80e259bad5365e57b72d7ece5ea35307
      }
  
      private void checkUi_messagesSearchListPadding() {
-@@ -48925,6 +49099,9 @@ public class ChatActivity extends BaseFragment implements
-         if (themeDelegate != null) {
-             themeDelegate.updateCompactResources();
-         }
-+        if (contentView != null && contentView.modPanelSource != null) {
-+            contentView.modPanelSource.setColor(modPanelColor());
-+        }
-         if (blurredBackgroundButtonsColorProvider != null) {
-             blurredBackgroundButtonsColorProvider.updateColors();
-         }
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatActivityEnterView.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatActivityEnterView.java
 index b0057d603fb9d46a46550fbf8b06214e8b094f3f..2a9e524e77beb62338273025d72c67e3bfea20a7 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatActivityEnterView.java
