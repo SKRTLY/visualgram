@@ -3,6 +3,9 @@ name: Build SKgram APK
 # Запускається вручну: вкладка Actions -> Build SKgram APK -> Run workflow
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['telegram-mod.patch']
 
 jobs:
   build:
@@ -251,6 +254,9 @@ jobs:
 
       - name: Check SKgram shared card channel
         run: |
+          handler=telegram/tgcloud/handlers/message.js
+          node --input-type=module --check < "$handler"
+          if [ -f tgcloud/handlers/message.js ]; then cmp "$handler" tgcloud/handlers/message.js; fi
           cd telegram/TMessagesProj/src/main/java/org/telegram/ui/Wallet
           grep -q 'CHANNEL="skg1400632244_list"' CardPost.java
           grep -q 'void crop(Bitmap src)' CardStudio.java
