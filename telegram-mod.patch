@@ -12820,7 +12820,7 @@ index 9f567754cd82661f6d492ef013ac662b795897f0..e4a169185db27eb2f6dd6606b333909e
          checkScrollForLoad(false);
          if (wasPaused) {
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
-index 64cc01d7fd3b3c4ad82841bcdfaa45ba416179dd..60f8b2e8363c803604c7717a0f0c1b34f121eb53 100644
+index 64cc01d7fd3b3c4ad82841bcdfaa45ba416179dd..3e3e738c764e8fd4684f1eddb41b0abd1d724da9 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
 @@ -302,7 +302,6 @@ import org.telegram.ui.Components.chat.layouts.ChatActivityChannelButtonsLayout;
@@ -13291,6 +13291,16 @@ index 64cc01d7fd3b3c4ad82841bcdfaa45ba416179dd..60f8b2e8363c803604c7717a0f0c1b34
                  }
              } else if (str.startsWith("tonaddress:")) {
                  didPressTonAddress(cell, url, str.substring(11));
+@@ -48251,6 +48432,9 @@ public class ChatActivity extends BaseFragment implements
+ 
+         final float pollAddOptionVisibility = animatorPollAddAnswerVisibility.getFloatValue();
+         final float actionFactor = bottomViewsVisibilityController.getVisibility(MESSAGE_ACTION_CONTAINER);
++        if (chatActivityFadeView != null) {
++            chatActivityFadeView.setSelectionProgress(actionFactor);
++        }
+ 
+         final float hideFactor = 1f - ((1f - actionFactor) * (1f - pollAddOptionVisibility));
+ 
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatActivityEnterView.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatActivityEnterView.java
 index b0057d603fb9d46a46550fbf8b06214e8b094f3f..2a9e524e77beb62338273025d72c67e3bfea20a7 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatActivityEnterView.java
@@ -16603,10 +16613,48 @@ index 485fd9eda73acc714cc33c06ee0950993f527def..34f4c1c5dff5fb4de4a28708207730a1
          if (bitmap == null || bitmap.isRecycled()) {
              return null;
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/chat/layouts/ChatActivityFadeView.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/chat/layouts/ChatActivityFadeView.java
-index de27d8a87ce46f4f234c783e6a8967cafe7ca116..d1bbe44ce115c1d55631042e3da4ded9a290bad7 100644
+index de27d8a87ce46f4f234c783e6a8967cafe7ca116..5e465901a8eecd7912293404ec83fc9688650b8d 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/chat/layouts/ChatActivityFadeView.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/chat/layouts/ChatActivityFadeView.java
-@@ -157,6 +157,24 @@ public class ChatActivityFadeView extends View implements Theme.Colorable {
+@@ -56,6 +56,7 @@ public class ChatActivityFadeView extends View implements Theme.Colorable {
+ 
+         fadeDrawableBottom = new BlurredBackgroundWithFadeDrawable(factory.create(this).setColorProvider(colorProvider));
+         fadeDrawableBottom.setFadeHeight(dp(30), true);
++        fadeDrawableBottom.setAlpha(bottomAlpha);
+     }
+ 
+     public void setFadeHeightTop(int height, boolean opacity) {
+@@ -92,6 +93,17 @@ public class ChatActivityFadeView extends View implements Theme.Colorable {
+         }
+     }
+ 
++    // Fade only the full-width scrim. The forwarding control draws its own glass.
++    private int bottomAlpha = 255;
++    public void setSelectionProgress(float progress) {
++        int alpha = Math.round(255f * (1f - Math.max(0f, Math.min(1f, progress))));
++        if (bottomAlpha != alpha) {
++            bottomAlpha = alpha;
++            fadeDrawableBottom.setAlpha(alpha);
++            invalidate();
++        }
++    }
++
+     public void setFadeTopAlpha(int alpha) {
+         if (fadeDrawableTop.getAlpha() != alpha) {
+             fadeDrawableTop.setAlpha(alpha);
+@@ -147,16 +159,34 @@ public class ChatActivityFadeView extends View implements Theme.Colorable {
+             overlayPaint.setAlpha(fadeDrawableTop.getAlpha());
+             canvas.drawRect(0, 0, getMeasuredWidth(), fadeZoneTop, overlayPaint);
+         }
+-        if (fadeZoneBottom > 0) {
++        if (fadeZoneBottom > 0 && bottomAlpha > 0) {
+             if (overlayShaderBottom == null) {
+                 overlayShaderBottom = createOverlayShader(false);
+             }
+             overlayPaint.setShader(overlayShaderBottom);
+-            overlayPaint.setAlpha(0xFF);
++            overlayPaint.setAlpha(bottomAlpha);
+             canvas.drawRect(0, getMeasuredHeight() - fadeZoneBottom, getMeasuredWidth(), getMeasuredHeight(), overlayPaint);
          }
      }
  
@@ -16631,7 +16679,7 @@ index de27d8a87ce46f4f234c783e6a8967cafe7ca116..d1bbe44ce115c1d55631042e3da4ded9
      public void setIgnoreFastWay(boolean ignoreFastWay) {
          fadeDrawableTop.setIgnoreFastWay(ignoreFastWay);
          fadeDrawableBottom.setIgnoreFastWay(ignoreFastWay);
-@@ -165,9 +183,16 @@ public class ChatActivityFadeView extends View implements Theme.Colorable {
+@@ -165,11 +195,18 @@ public class ChatActivityFadeView extends View implements Theme.Colorable {
      @Override
      protected void onDraw(@NonNull Canvas canvas) {
          super.onDraw(canvas);
@@ -16648,8 +16696,23 @@ index de27d8a87ce46f4f234c783e6a8967cafe7ca116..d1bbe44ce115c1d55631042e3da4ded9
 +            }
 +        } else if (!overPicture) {
              fadeDrawableTop.draw(canvas);
-             fadeDrawableBottom.draw(canvas);
+-            fadeDrawableBottom.draw(canvas);
++            if (bottomAlpha > 0) fadeDrawableBottom.draw(canvas);
          }
+         drawOverlay(canvas);
+     }
+@@ -199,9 +236,9 @@ public class ChatActivityFadeView extends View implements Theme.Colorable {
+             compactFadePaint.setAlpha(fadeDrawableTop.getAlpha());
+             canvas.drawRect(0, 0, getMeasuredWidth(), fadeZoneTop, compactFadePaint);
+         }
+-        if (fadeZoneBottom > 0) {
++        if (fadeZoneBottom > 0 && bottomAlpha > 0) {
+             compactFadePaint.setShader(compactShaderBottom);
+-            compactFadePaint.setAlpha(0xFF);
++            compactFadePaint.setAlpha(bottomAlpha);
+             canvas.drawRect(0, h - fadeZoneBottom, getMeasuredWidth(), h, compactFadePaint);
+         }
+     }
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java
 index c986ae7d64ebd92cde0dc87b7b0a8faba19bd5c1..dde8d33ecfd452558cc2358c346e0b878e71f77b 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java
@@ -27358,10 +27421,10 @@ index 3985d89ad7df03d2d82e5df47b9b1450ad397e32..4b0ef8407ae66dcb4bd18ef44dde709f
              req1.last_name = user.last_name = lastNameEdit.getText().toString();
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardPost.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardPost.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..8ea630a68a79fd47eed073d373427347df184450
+index 0000000000000000000000000000000000000000..1d55062e285251cc8aced1ea54c42fd4b3c62272
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardPost.java
-@@ -0,0 +1,218 @@
+@@ -0,0 +1,221 @@
 +package org.telegram.ui.Wallet;
 +
 +import android.graphics.Bitmap;
@@ -27383,6 +27446,9 @@ index 0000000000000000000000000000000000000000..8ea630a68a79fd47eed073d373427347
 +/** Public channel lookup only: no join, no profile changes. */
 +final class CardPost implements NotificationCenter.NotificationCenterDelegate {
 +    static final String CHANNEL="skg1400632244_list";
++    static boolean newer(int date,int post,int savedAt,int lastPost){
++        return post>0 && post>=lastPost && date>=savedAt;
++    }
 +    static String key(long uid){return "SKgramCard"+uid;}
 +    interface Resolved { void accept(TLRPC.Chat chat); }
 +    static void resolve(int account,Resolved callback){
@@ -27411,7 +27477,7 @@ index 0000000000000000000000000000000000000000..8ea630a68a79fd47eed073d373427347
 +        final TLRPC.User bot;
 +        Target(TLRPC.Chat c,TLRPC.User u){channel=c;bot=u;}
 +        long peer(){return bot==null?-channel.id:bot.id;}
-+        String consentKey(long uid){return "public-v1:"+uid+":"+channel.id+":"+peer();}
++        String consentKey(long uid){return "public-v1:"+uid+":"+channel.id+":"+peer()+(bot==null?"":":cleanup");}
 +    }
 +    interface Destination {void accept(Target target);}
 +    static final java.util.regex.Pattern RELAY=java.util.regex.Pattern.compile(
@@ -27473,7 +27539,7 @@ index 0000000000000000000000000000000000000000..8ea630a68a79fd47eed073d373427347
 +        doc.attributes.add(filename);
 +        SendMessagesHelper.SendMessageParams params=SendMessagesHelper.SendMessageParams.of(
 +            doc,null,png.getAbsolutePath(),target.peer(),null,null,
-+            target.bot==null?"#"+key(uid):"/skgram_publish_v1",null,null,null,
++            target.bot==null?"#"+key(uid):"/skgram_publish_v1 cleanup",null,null,null,
 +            false,0,0,0,null,null,false);
 +        SendMessagesHelper.getInstance(account).sendMessage(params);
 +        return true;
@@ -27481,7 +27547,7 @@ index 0000000000000000000000000000000000000000..8ea630a68a79fd47eed073d373427347
 +
 +    private static final long MAX=4L*1024*1024;
 +    private final int account;
-+    interface Result { void accept(Bitmap art,boolean reset,int date); }
++    interface Result { void accept(Bitmap art,boolean reset,int date,int postId); }
 +    private final Result result;
 +    private final Handler handler=new Handler(Looper.getMainLooper());
 +    private final Runnable timeout=()->finish(null);
@@ -27491,7 +27557,7 @@ index 0000000000000000000000000000000000000000..8ea630a68a79fd47eed073d373427347
 +
 +    CardPost(int a,Result r){account=a;result=r;}
 +    private boolean reset;
-+    private int date;
++    private int date,postId;
 +    void fetch(long uid){
 +        handler.postDelayed(timeout,18000);
 +        resolve(account,chat->{
@@ -27521,7 +27587,7 @@ index 0000000000000000000000000000000000000000..8ea630a68a79fd47eed073d373427347
 +            if(answer instanceof TLRPC.messages_Messages){
 +                TLRPC.Message msg=newest(chat,uid,(TLRPC.messages_Messages)answer);
 +                if(msg!=null){
-+                    date=msg.date;
++                    date=msg.date;postId=msg.id;
 +                    if(msg.message.endsWith(" reset")){reset=true;finish(null);return;}
 +                    TLRPC.Document doc=MessageObject.getDocument(msg);
 +                    if(doc==null || doc.size<=0 || doc.size>MAX || !"image/png".equalsIgnoreCase(doc.mime_type)){finish(null);return;}
@@ -27577,15 +27643,15 @@ index 0000000000000000000000000000000000000000..8ea630a68a79fd47eed073d373427347
 +            nc.removeObserver(this,NotificationCenter.fileLoaded);
 +            nc.removeObserver(this,NotificationCenter.fileLoadFailed);
 +        }
-+        result.accept(b,reset,date);
++        result.accept(b,reset,date,postId);
 +    }
 +}
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardStudio.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardStudio.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..1c46084c97169a843e00acfefba5b798e821b003
+index 0000000000000000000000000000000000000000..df9180d34b2fde41f44a773ae0d9fa9a7f02b1bd
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardStudio.java
-@@ -0,0 +1,730 @@
+@@ -0,0 +1,821 @@
 +package org.telegram.ui.Wallet;
 +
 +import android.app.Activity;
@@ -27623,12 +27689,13 @@ index 0000000000000000000000000000000000000000..1c46084c97169a843e00acfefba5b798
 +        new android.os.Handler(android.os.Looper.getMainLooper()).post(()->forget(id));
 +        android.content.SharedPreferences store=context.getSharedPreferences("card-studio",0);
 +        android.content.SharedPreferences.Editor options=store.edit().remove("shared"+id).remove("auto"+id)
-+                .remove("savedAt"+id).remove("resetAt"+id).remove("edit"+id).remove("deviceOnly"+id);
++                .remove("channelPost"+id).remove("channelDate"+id).remove("savedAt"+id).remove("resetAt"+id).remove("edit"+id).remove("deviceOnly"+id);
 +        for(String k:store.getAll().keySet())if(k.startsWith("public-v1:"+id+":"))options.remove(k);
 +        options.apply();
 +        IO.execute(()->{
 +            new File(context.getNoBackupFilesDir(),"card-link-"+id).delete();
 +            file(context,id).delete();
++            remoteFile(context,id).delete();
 +        });
 +    }
 +    public static boolean visible(android.content.Context a,int account,long id){
@@ -27636,6 +27703,46 @@ index 0000000000000000000000000000000000000000..1c46084c97169a843e00acfefba5b798
 +    }
 +    private static AtomicFile file(android.content.Context a,long id) {
 +        return new AtomicFile(new File(a.getFilesDir(),"sk-background-"+id+".png"));
++    }
++    private static AtomicFile remoteFile(android.content.Context c,long id){
++        return new AtomicFile(new File(c.getCacheDir(),"sk-channel-"+id+".png"));
++    }
++    private static boolean preferChannel(Activity a,long id){
++        android.content.SharedPreferences p=prefs(a);
++        int remote=p.getInt("channelDate"+id,0);
++        return !p.getBoolean("deviceOnly"+id,false) && remote>0 &&
++                remote>=p.getInt("savedAt"+id,0) && remote>p.getInt("resetAt"+id,0);
++    }
++    private static Bitmap readLatest(Activity a,long id,boolean local,boolean editing)throws IOException{
++        if(preferChannel(a,id)){
++            try(InputStream in=remoteFile(a,id).openRead()){
++                Bitmap b=BitmapFactory.decodeStream(in);
++                if(b!=null && b.getWidth()==W && b.getHeight()==H){
++                    if(editing && local && file(a,id).getBaseFile().isFile()){
++                        try{
++                            Bitmap layers=decode(a,id);
++                            if(layers!=null && layers.getHeight()==2*H && b.sameAs(flatten(layers)))return layers;
++                        }catch(IOException ignored){}
++                    }
++                    return b;
++                }
++            }catch(IOException ignored){}
++        }
++        return local?decode(a,id):null;
++    }
++    private static void cacheChannel(Activity a,long id,int post,Bitmap art){
++        android.content.Context context=a.getApplicationContext();
++        IO.execute(()->{
++            AtomicFile dest=remoteFile(context,id);
++            if(context.getSharedPreferences("card-studio",0).getInt("channelPost"+id,0)!=post)return;
++            if(art==null){dest.delete();return;}
++            FileOutputStream stream=null;
++            try{
++                stream=dest.startWrite();
++                if(!art.compress(Bitmap.CompressFormat.PNG,100,stream))throw new IOException();
++                dest.finishWrite(stream);
++            }catch(IOException | RuntimeException ex){if(stream!=null)dest.failWrite(stream);}
++        });
 +    }
 +    static android.content.SharedPreferences prefs(Activity a) {
 +        return a.getSharedPreferences("card-studio",0);
@@ -27662,7 +27769,10 @@ index 0000000000000000000000000000000000000000..1c46084c97169a843e00acfefba5b798
 +        String token=":"+id+":";
 +        for(String k:papers.snapshot().keySet())if(k.contains(token))papers.remove(k);
 +        for(String k:checked.snapshot().keySet())if(k.contains(token))checked.remove(k);
-+        for(String k:new ArrayList<>(waiting.keySet()))if(k.contains(token))waiting.remove(k);
++        for(String k:new ArrayList<>(waiting.keySet()))if(k.contains(token)){
++            ArrayList<Result> pending=waiting.remove(k);
++            if(pending!=null)deliver(pending,null);
++        }
 +    }
 +    static void remember(int account,long id,Bitmap b){
 +        forget(id);
@@ -27674,6 +27784,14 @@ index 0000000000000000000000000000000000000000..1c46084c97169a843e00acfefba5b798
 +    }
 +    private static void deliver(ArrayList<Result> list,Bitmap art){
 +        for(Result callback:new ArrayList<>(list))callback.accept(art);
++    }
++    private static void loadStoredAfterRefresh(Activity a,long id,ArrayList<Result> callbacks){
++        IO.execute(()->{
++            Bitmap result=null;
++            try {result=readLatest(a,id,false,false);}catch(IOException | RuntimeException ignored){}
++            Bitmap value=result;
++            a.runOnUiThread(()->deliver(callbacks,value));
++        });
 +    }
 +    static void load(Activity a,int account,long id,boolean own,Result done,boolean keepOnError){
 +        String k=key(account,id,own);
@@ -27692,7 +27810,10 @@ index 0000000000000000000000000000000000000000..1c46084c97169a843e00acfefba5b798
 +        boolean local=own || prefs(a).getBoolean("shared"+id,false);
 +        int savedAt=prefs(a).getInt("savedAt"+id,0);
 +        int resetAt=prefs(a).getInt("resetAt"+id,0);
-+        boolean useDisk=local && (resetAt==0 || savedAt>resetAt);
++        boolean useLocal=local && (resetAt==0 || savedAt>resetAt);
++        int startPost=prefs(a).getInt("channelPost"+id,0);
++        boolean useDisk=useLocal || preferChannel(a,id);
++        boolean privateEdit=prefs(a).getBoolean("deviceOnly"+id,false) && prefs(a).contains("edit"+id);
 +
 +        // Start disk and Telegram reads independently. Never let an older disk read
 +        // replace a channel result, a later edit or a reset.
@@ -27706,18 +27827,40 @@ index 0000000000000000000000000000000000000000..1c46084c97169a843e00acfefba5b798
 +            void disk(Bitmap b){
 +                if(waiting.get(k)!=listeners)return;
 +                diskDone=true;
-+                if(b!=null){papers.put(k,b);deliver(listeners,b);}
++                if(b!=null && prefs(a).getInt("channelPost"+id,0)==startPost){
++                    papers.put(k,b);deliver(listeners,b);
++                }
 +                finish();
 +            }
-+            void remote(Bitmap b,boolean reset,int date){
++            void remote(Bitmap b,boolean reset,int date,int post){
 +                if(waiting.get(k)!=listeners)return;
 +                networkDone=true;
-+                if((b!=null || reset) && (savedAt==0 || date>=savedAt)){
++                int last=prefs(a).getInt("channelPost"+id,0);
++                if(last>post && last>startPost){
 +                    waiting.remove(k);
++                    if(prefs(a).getInt("resetAt"+id,0)>0)deliver(listeners,null);
++                    else loadStoredAfterRefresh(a,id,listeners);
++                    return;
++                }
++                if(!privateEdit && (b!=null || reset) && CardPost.newer(date,post,savedAt,last)){
++                    waiting.remove(k);
++                    if(post>last){
++                        String token=":"+id+":";
++                        for(String other:papers.snapshot().keySet())if(other.contains(token))papers.remove(other);
++                        for(String other:checked.snapshot().keySet())if(other.contains(token))checked.remove(other);
++                    }
++                    android.content.SharedPreferences.Editor change=prefs(a).edit()
++                            .putInt("channelPost"+id,post).putInt("channelDate"+id,date);
 +                    if(reset){
 +                        papers.remove(k);
-+                        prefs(a).edit().putInt("resetAt"+id,date).apply();
-+                    }else papers.put(k,b);
++                        change.putInt("resetAt"+id,date);
++                    }else{
++                        papers.put(k,b);
++                        change.remove("resetAt"+id);
++                    }
++                    change.apply();
++                    if(post>last || (!reset && !remoteFile(a,id).getBaseFile().isFile()))
++                        cacheChannel(a,id,post,b);
 +                    checked.put(k,android.os.SystemClock.elapsedRealtime());
 +                    deliver(listeners,b);
 +                }else finish();
@@ -27726,27 +27869,29 @@ index 0000000000000000000000000000000000000000..1c46084c97169a843e00acfefba5b798
 +        Lookup lookup=new Lookup();
 +        if(!lookup.diskDone)IO.execute(()->{
 +            Bitmap art=null;
-+            try{art=flatten(decode(a,id));}catch(IOException | RuntimeException ignored){}
++            try{art=flatten(readLatest(a,id,useLocal,false));}catch(IOException | RuntimeException ignored){}
 +            Bitmap result=art;
 +            a.runOnUiThread(()->lookup.disk(result));
 +        });
-+        new CardPost(account,lookup::remote).fetch(id);
++        if(privateEdit){lookup.networkDone=true;lookup.finish();}
++        else new CardPost(account,lookup::remote).fetch(id);
 +    }
 +    public static void showPublic(Activity a,int account,long id) {
 +        if(a==null) return;
++        ImageView image=new ImageView(a);
++        image.setAdjustViewBounds(true);
++        ModPanel preview=new ModPanel(a,title(),true).content(image)
++                .action(t("Готово","Готово","Done"),true,()->true);
 +        final boolean[] displayed={false};
 +        load(a,account,id,UserConfig.getInstance(account).getClientUserId()==id,b->{
-+            if(displayed[0] || a.isFinishing() || a.isDestroyed())return;
-+            displayed[0]=true;
++            if(a.isFinishing() || a.isDestroyed() || (displayed[0] && !preview.isShowing()))return;
 +            if(b==null) {
++                if(preview.isShowing())preview.dismiss();
 +                Toast.makeText(a,t("Картка недоступна","Карта недоступна","Card unavailable"),Toast.LENGTH_SHORT).show();
 +                return;
 +            }
-+            ImageView image=new ImageView(a);
 +            image.setImageBitmap(b);
-+            image.setAdjustViewBounds(true);
-+            new ModPanel(a,t("Дизайн картки","Дизайн карты","Card design"),true)
-+                .content(image).action(t("Готово","Готово","Done"),true,()->true).show();
++            if(!displayed[0]){displayed[0]=true;preview.show();}
 +        },false);
 +    }
 +    private static final String[] NAMES={"Aurora","Orbit","Ember","Lagoon","Iris","Graphite"};
@@ -27888,15 +28033,23 @@ index 0000000000000000000000000000000000000000..1c46084c97169a843e00acfefba5b798
 +        panel.setPadding(dp(13),dp(14),dp(13),dp(28));scroll.addView(panel);
 +        label(title(),23);
 +        board=new Board();panel.addView(board,-1,-2);
-+        replace(theme(0));
++        Bitmap warm=papers.get(key(f.getCurrentAccount(),id,true));
++        boolean standard=prefs(a).getInt("resetAt"+id,0)>0 ||
++                (prefs(a).contains("edit"+id) && !prefs(a).getBoolean("shared"+id,false));
++        replace(warm!=null ? warm : (standard ? null : theme(0)));
 +        int token=generation;
 +        IO.execute(()->{
 +            try{
-+                Bitmap b=decode(a,id);
++                if(prefs(a).getInt("resetAt"+id,0)>0)return;
++                Bitmap b=readLatest(a,id,true,true);
 +                if(b==null)return;
 +                Bitmap back=b.getHeight()==H*2?Bitmap.createBitmap(b,0,0,W,H):b;
 +                Bitmap paint=b.getHeight()==H*2?Bitmap.createBitmap(b,0,H,W,H):null;
-+                a.runOnUiThread(()->{if(token==generation && showing()){replace(back);baseInk=paint;}});
++                a.runOnUiThread(()->{
++                    if(token==generation && showing() && (warm==null || paint!=null)){
++                        replace(back);baseInk=paint;
++                    }
++                });
 +            }catch(IOException ignored){}
 +        });
 +        label(t("Фон  •  Зміна очистить штрихи","Фон  •  Смена очистит штрихи","Background  •  Changing clears strokes"),13);
@@ -28119,7 +28272,10 @@ index 0000000000000000000000000000000000000000..1c46084c97169a843e00acfefba5b798
 +                .note(via+"@"+CardPost.CHANNEL)
 +                .note(t("Зараз і надалі «Зберегти» публікуватиме фон і Telegram ID. Дописи загальнодоступні. Скидання не видаляє старих фото.",
 +                        "Сейчас и в дальнейшем «Сохранить» публикует фон и Telegram ID. Посты общедоступны. Сброс не удаляет старые фото.",
-+                        "Save will publish your artwork and Telegram ID publicly now and on future saves. Reset does not delete old photos."))
++                        "Save will publish your artwork and Telegram ID publicly now and on future saves. Reset does not delete old photos.")
++                    +(target.bot==null?"":"\n\n"+t("Після публікації бот спробує видалити файл або команду з вашого діалогу. Чат можна видалити вручну.",
++                        "После публикации бот попробует удалить файл или команду из вашего диалога. Чат можно удалить вручную.",
++                        "After posting, the bot will try to remove the file or command from your conversation. You can delete the chat manually.")))
 +                .action(t("Дозволити","Разрешить","Allow"),true,()->{
 +                    if(currentEdit(account,edit)){
 +                        prefs(a).edit().putBoolean(consent,true).apply();
@@ -28138,7 +28294,7 @@ index 0000000000000000000000000000000000000000..1c46084c97169a843e00acfefba5b798
 +        if(art!=null){IO.execute(()->sendToChannel(art,target,account,edit));return;}
 +        TLRPC.TL_messages_sendMessage req=new TLRPC.TL_messages_sendMessage();
 +        req.peer=target.bot==null?MessagesController.getInputPeer(target.channel):MessagesController.getInputPeer(target.bot);
-+        req.message=target.bot==null?"#"+CardPost.key(id)+" reset":"/skgram_reset_v1";
++        req.message=target.bot==null?"#"+CardPost.key(id)+" reset":"/skgram_reset_v1 cleanup";
 +        req.random_id=org.telegram.messenger.Utilities.random.nextLong();
 +        req.silent=true;
 +        ConnectionsManager.getInstance(account).sendRequest(req,(response,error)->{
@@ -28184,7 +28340,8 @@ index 0000000000000000000000000000000000000000..1c46084c97169a843e00acfefba5b798
 +                android.content.SharedPreferences.Editor options=prefs(a).edit().putBoolean("shared"+id,b!=null);
 +                long edit=org.telegram.messenger.Utilities.random.nextLong();
 +                options.putLong("edit"+id,edit);
-+                options.remove("resetAt"+id);
++                options.remove("resetAt"+id).remove("channelDate"+id);
++                remoteFile(a,id).delete();
 +                options.putInt("savedAt"+id,ConnectionsManager.getInstance(account).getCurrentTime());
 +                options.apply();
 +                a.runOnUiThread(()->{remember(account,id,b);if(showing()){saved.accept(b);close();}});
@@ -45101,10 +45258,10 @@ index bc4d48b39edea0344b0d2d5595c0dca91e256a87..998b6c148d72cb52b81af22aac59b142
  RELEASE_KEY_ALIAS=androidkey
 diff --git a/tgcloud/handlers/message.js b/tgcloud/handlers/message.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..01f83b025d1502f63c7f6b27e5e8f2e5892e9283
+index 0000000000000000000000000000000000000000..d659e2b6204a276f3f50bec738c655d626d0e50e
 --- /dev/null
 +++ b/tgcloud/handlers/message.js
-@@ -0,0 +1,68 @@
+@@ -0,0 +1,87 @@
 +// BotFather > Serverless > Handlers > message. Use a dedicated bot.
 +// Grant only Post Messages in the channel. The channel creator sends /connect once.
 +import { api, cache } from 'sdk';
@@ -45156,20 +45313,39 @@ index 0000000000000000000000000000000000000000..01f83b025d1502f63c7f6b27e5e8f2e5
 +  }
 +  // Never accept a client-supplied destination, user ID or public caption.
 +  const tag = '#SKgramCard' + uid;
-+  const reset = m.text === '/skgram_reset_v1';
++  const lang = (m.from.language_code || 'en').toLowerCase().split(/[-_]/)[0];
++  const t = (uk, ru, en) => lang === 'uk' ? uk : lang === 'ru' ? ru : en;
 +  const doc = m.document;
-+  if (!reset && (m.caption !== '/skgram_publish_v1' || !doc ||
++  const command = doc ? m.caption : m.text;
++  const cleanup = command === '/skgram_reset_v1 cleanup' || command === '/skgram_publish_v1 cleanup';
++  const reset = !doc && (command === '/skgram_reset_v1' || command === '/skgram_reset_v1 cleanup');
++  if (!reset && (!doc || !['/skgram_publish_v1', '/skgram_publish_v1 cleanup'].includes(command) ||
 +      doc.file_name !== fileName || doc.mime_type !== 'image/png' ||
 +      !(doc.file_size > 0 && doc.file_size <= 4194304))) return;
++  const failed = t('Не вдалося підтвердити публікацію. Спробуйте пізніше.',
++    'Не удалось подтвердить публикацию. Попробуйте позже.', 'Could not confirm publication. Try again later.');
 +  try {
 +    if (!await cache.add('delivery:' + uid + ':' + m.message_id, true, {ttl: 600})) return;
 +    const member = await api.getChatMember({chat_id: channel, user_id: uid});
-+    if (member.status === 'kicked') return;
-+    if (reset) return await api.sendMessage({...target, text: tag + ' reset'});
-+    const bytes = await api.getFileContent(doc.file_id);
-+    if (!isCard(bytes)) return reply('Не вдалося прочитати фон. Збережи його в редакторі ще раз.');
-+    await api.sendDocument({...target, document: doc.file_id, caption: tag});
++    if (member.status === 'kicked') return reply(failed);
++    if (reset) {
++      await api.sendMessage({...target, text: tag + ' reset'});
++    } else {
++      const bytes = await api.getFileContent(doc.file_id);
++      if (!isCard(bytes)) return reply(t('Невірний формат фону.', 'Неверный формат фона.', 'Invalid background format.'));
++      await api.sendDocument({...target, document: doc.file_id, caption: tag});
++    }
 +  } catch {
-+    await reply('Картку не опубліковано. Спробуй зберегти ще раз пізніше.');
++    return reply(failed);
 +  }
++  // Older clients have not consented to cleanup. Never touch any other message.
++  if (cleanup) {
++    try {
++      await api.deleteMessage({chat_id: uid, message_id: m.message_id});
++    } catch {
++      // The publication succeeded. Keep the reminder even if deletion was unavailable.
++    }
++  }
++  return reply(t('Будь ласка, видаліть цей чат із ботом.',
++    'Пожалуйста, удалите этот чат с ботом.', 'Please delete this chat with the bot.'));
 +}

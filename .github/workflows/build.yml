@@ -3,6 +3,9 @@ name: Build SKgram APK
 # Запускається вручну: вкладка Actions -> Build SKgram APK -> Run workflow
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['telegram-mod.patch']
 
 jobs:
   build:
@@ -257,6 +260,8 @@ jobs:
           cd telegram/TMessagesProj/src/main/java/org/telegram/ui/Wallet
           grep -q 'CHANNEL="skg1400632244_list"' CardPost.java
           grep -q 'void crop(Bitmap src)' CardStudio.java
+          grep -q '/skgram_publish_v1 cleanup' CardPost.java
+          grep -q 'setSelectionProgress(actionFactor)' ../ChatActivity.java
           test "$(grep -c 'this::save)' CardStudio.java)" = 1
 
       - name: Firebase config (for push notifications)

@@ -49,20 +49,39 @@ export default async function (m) {
   }
   // Never accept a client-supplied destination, user ID or public caption.
   const tag = '#SKgramCard' + uid;
-  const reset = m.text === '/skgram_reset_v1';
+  const lang = (m.from.language_code || 'en').toLowerCase().split(/[-_]/)[0];
+  const t = (uk, ru, en) => lang === 'uk' ? uk : lang === 'ru' ? ru : en;
   const doc = m.document;
-  if (!reset && (m.caption !== '/skgram_publish_v1' || !doc ||
+  const command = doc ? m.caption : m.text;
+  const cleanup = command === '/skgram_reset_v1 cleanup' || command === '/skgram_publish_v1 cleanup';
+  const reset = !doc && (command === '/skgram_reset_v1' || command === '/skgram_reset_v1 cleanup');
+  if (!reset && (!doc || !['/skgram_publish_v1', '/skgram_publish_v1 cleanup'].includes(command) ||
       doc.file_name !== fileName || doc.mime_type !== 'image/png' ||
       !(doc.file_size > 0 && doc.file_size <= 4194304))) return;
+  const failed = t('Не вдалося підтвердити публікацію. Спробуйте пізніше.',
+    'Не удалось подтвердить публикацию. Попробуйте позже.', 'Could not confirm publication. Try again later.');
   try {
     if (!await cache.add('delivery:' + uid + ':' + m.message_id, true, {ttl: 600})) return;
     const member = await api.getChatMember({chat_id: channel, user_id: uid});
-    if (member.status === 'kicked') return;
-    if (reset) return await api.sendMessage({...target, text: tag + ' reset'});
-    const bytes = await api.getFileContent(doc.file_id);
-    if (!isCard(bytes)) return reply('Не вдалося прочитати фон. Збережи його в редакторі ще раз.');
-    await api.sendDocument({...target, document: doc.file_id, caption: tag});
+    if (member.status === 'kicked') return reply(failed);
+    if (reset) {
+      await api.sendMessage({...target, text: tag + ' reset'});
+    } else {
+      const bytes = await api.getFileContent(doc.file_id);
+      if (!isCard(bytes)) return reply(t('Невірний формат фону.', 'Неверный формат фона.', 'Invalid background format.'));
+      await api.sendDocument({...target, document: doc.file_id, caption: tag});
+    }
   } catch {
-    await reply('Картку не опубліковано. Спробуй зберегти ще раз пізніше.');
+    return reply(failed);
   }
+  // Older clients have not consented to cleanup. Never touch any other message.
+  if (cleanup) {
+    try {
+      await api.deleteMessage({chat_id: uid, message_id: m.message_id});
+    } catch {
+      // The publication succeeded. Keep the reminder even if deletion was unavailable.
+    }
+  }
+  return reply(t('Будь ласка, видаліть цей чат із ботом.',
+    'Пожалуйста, удалите этот чат с ботом.', 'Please delete this chat with the bot.'));
 }
