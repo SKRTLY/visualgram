@@ -22223,7 +22223,7 @@ index 0000000000000000000000000000000000000000..919d2590b23acc1ca95ee4b4696b8387
 +}
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ModSettingsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/ModSettingsActivity.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..e5f74c387750585d9f57e75435e8cbb5da8297de
+index 0000000000000000000000000000000000000000..74a8864a6ef71159638267b9add69b5f5467d584
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/ModSettingsActivity.java
 @@ -0,0 +1,1026 @@
@@ -22635,13 +22635,13 @@ index 0000000000000000000000000000000000000000..e5f74c387750585d9f57e75435e8cbb5
 +        addInfo(t("Натисни на рядок, щоб змінити підпис. Зміни бачиш тільки ти.",
 +                "Нажми на строку, чтобы изменить подпись. Изменения видишь только ты.",
 +                "Tap a label to edit it. Only you see these changes."));
-+        textRow("hint",t("Повідомлення","Сообщение","Message"),t("♡ смсочка ♡","♡ смсочка ♡","♡ say hi ♡"));
++        textRow("hint",t("Повідомлення","Сообщение","Message"),t("💌 Напиши кілька слів","💌 Напиши пару слов","💌 Drop a line"));
 +        textRow("comment",t("Коментар","Комментарий","Comment"),"💬");
 +        textRow("post",t("Публікація","Публикация","Broadcast"),"📣");
 +        addHeader(t("Активність","Активность","Activity"));
-+        textRow("typing",t("Друкує","Печатает","Typing"),t("♡ тицяє лапкою ♡","♡ тыкает лапкой ♡","♡ typing with paws ♡"));
-+        textRow("voice",t("Записує голосове","Записывает голосовое","Recording voice"),t("🎙 говорить","🎙 говорит","🎙 speaking"));
-+        textRow("round",t("Записує кружечок","Записывает кружок","Recording video message"),t("🎥 знімає","🎥 снимает","🎥 filming"));
++        textRow("typing",t("Друкує","Печатает","Typing"),t("✍️ добирає слова","✍️ подбирает слова","✍️ finding the words"));
++        textRow("voice",t("Записує голосове","Записывает голосовое","Recording voice"),t("🎙 шепоче","🎙 шепчет","🎙 whispering"));
++        textRow("round",t("Записує кружечок","Записывает кружок","Recording video message"),t("🎥 знімає кіно","🎥 снимает кино","🎥 making a movie"));
 +        textRow("sticker",t("Вибирає стікер","Выбирает стикер","Choosing sticker"),"🧸");
 +        addHeader(t("Присутність","Присутствие","Presence"));
 +        textRow("online",t("У мережі","В сети","Online"),t("💚 тут","💚 здесь","💚 here"));
@@ -28039,10 +28039,10 @@ index 3985d89ad7df03d2d82e5df47b9b1450ad397e32..4b0ef8407ae66dcb4bd18ef44dde709f
              req1.last_name = user.last_name = lastNameEdit.getText().toString();
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardPost.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardPost.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..c8dea32b876e05a9d0893e1552530c1477218081
+index 0000000000000000000000000000000000000000..8b28a385d909b0cb3ecf641242f9ce7b33b36a66
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardPost.java
-@@ -0,0 +1,252 @@
+@@ -0,0 +1,360 @@
 +package org.telegram.ui.Wallet;
 +
 +import android.graphics.Bitmap;
@@ -28126,9 +28126,12 @@ index 0000000000000000000000000000000000000000..c8dea32b876e05a9d0893e1552530c14
 +    interface Page {void accept(TLRPC.messages_Messages page);}
 +    // Use history when the hashtag has not reached the Telegram search index yet.
 +    private static void recent(int account,TLRPC.Chat chat,Page done){
++        recent(account,chat,32,done);
++    }
++    private static void recent(int account,TLRPC.Chat chat,int limit,Page done){
 +        TLRPC.TL_messages_getHistory req=new TLRPC.TL_messages_getHistory();
 +        req.peer=MessagesController.getInputPeer(chat);
-+        req.limit=32;
++        req.limit=limit;
 +        ConnectionsManager.getInstance(account).sendRequest(req,(page,error)->
 +            new Handler(Looper.getMainLooper()).post(()->done.accept(
 +                page instanceof TLRPC.messages_Messages?(TLRPC.messages_Messages)page:null)));
@@ -28189,6 +28192,104 @@ index 0000000000000000000000000000000000000000..c8dea32b876e05a9d0893e1552530c14
 +        return true;
 +    }
 +
++    // Follow Telegram updates for a visible card only. There is no join request.
++    static final class Watch implements NotificationCenter.NotificationCenterDelegate,
++            android.view.View.OnAttachStateChangeListener, Runnable {
++        final android.view.View view;
++        final int account;
++        final long uid,viewer;
++        final int guid=ConnectionsManager.generateClassGuid();
++        TLRPC.Chat channel;
++        Runnable refresh;
++        boolean active,resolving;
++        long generation;
++        Watch(android.view.View target,int account,long uid){
++            this.view=target;this.account=account;this.uid=uid;
++            viewer=UserConfig.getInstance(account).getClientUserId();
++        }
++        void start(Runnable tick){
++            refresh=tick;
++            view.addOnAttachStateChangeListener(this);
++            if(view.isAttachedToWindow())onViewAttachedToWindow(view);
++        }
++        void stop(){
++            view.removeOnAttachStateChangeListener(this);
++            onViewDetachedFromWindow(view);
++            refresh=null;
++        }
++        @Override public void onViewAttachedToWindow(android.view.View v){
++            if(active)return;
++            active=true;
++            view.post(this);
++        }
++        private void unsubscribe(){
++            generation++;
++            resolving=false;
++            if(channel!=null){
++                NotificationCenter nc=NotificationCenter.getInstance(account);
++                nc.removeObserver(this,NotificationCenter.didReceiveNewMessages);
++                nc.removeObserver(this,NotificationCenter.replaceMessagesObjects);
++                MessagesController.getInstance(account).startShortPoll(channel,guid,true);
++                channel=null;
++            }
++        }
++        @Override public void onViewDetachedFromWindow(android.view.View v){
++            active=false;
++            view.removeCallbacks(this);
++            unsubscribe();
++        }
++        private boolean visible(){
++            return active && view.isShown() && view.getWindowVisibility()==android.view.View.VISIBLE
++                    && viewer>0 && viewer==UserConfig.getInstance(account).getClientUserId();
++        }
++        @Override public void run(){
++            view.removeCallbacks(this);
++            if(!active || refresh==null)return;
++            if(viewer!=UserConfig.getInstance(account).getClientUserId()){stop();return;}
++            if(visible()){
++                if(channel==null && !resolving){
++                    resolving=true;
++                    long epoch=++generation;
++                    resolve(account,false,c->{
++                        if(epoch!=generation)return;
++                        resolving=false;
++                        if(c==null || !visible())return;
++                        channel=c;
++                        NotificationCenter nc=NotificationCenter.getInstance(account);
++                        nc.addObserver(this,NotificationCenter.didReceiveNewMessages);
++                        nc.addObserver(this,NotificationCenter.replaceMessagesObjects);
++                        MessagesController.getInstance(account).startShortPoll(c,guid,false);
++                    });
++                }
++                refresh.run();
++            }else unsubscribe();
++            if(active)view.postDelayed(this,visible()?5000:1500);
++        }
++        @Override public void didReceivedNotification(int event,int a,Object... args){
++            if(a!=account || channel==null || !visible() || args.length<2 || !(args[0] instanceof Long)
++                    || ((Long)args[0]).longValue()!=-channel.id || !(args[1] instanceof java.util.List))return;
++            String tag="#"+key(uid);
++            for(Object item:(java.util.List<?>)args[1]){
++                if(!(item instanceof MessageObject))continue;
++                TLRPC.Message msg=((MessageObject)item).messageOwner;
++                if(msg!=null && (tag.equals(msg.message) || (tag+" reset").equals(msg.message))){
++                    CardStudio.invalidateCheck(account,uid);
++                    view.removeCallbacks(this);
++                    view.postDelayed(this,150);
++                    break;
++                }
++            }
++        }
++    }
++
++    // UI thread only. Do not retain bitmaps after the view and studio cache release them.
++    private static final java.util.LinkedHashMap<String,java.lang.ref.WeakReference<Bitmap>> decoded=
++            new java.util.LinkedHashMap<String,java.lang.ref.WeakReference<Bitmap>>(12,.75f,true){
++                @Override protected boolean removeEldestEntry(java.util.Map.Entry<String,java.lang.ref.WeakReference<Bitmap>> e){
++                    return size()>8;
++                }
++            };
++    private String documentKey;
 +    private static final long MAX=4L*1024*1024;
 +    private final int account;
 +    interface Result { void accept(Bitmap art,boolean reset,int date,int postId); }
@@ -28207,18 +28308,18 @@ index 0000000000000000000000000000000000000000..c8dea32b876e05a9d0893e1552530c14
 +        resolve(account,false,chat->{
 +            if(finished)return;
 +            if(chat==null){finish(null);return;}
-+            TLRPC.TL_messages_search search=new TLRPC.TL_messages_search();
-+            search.peer=MessagesController.getInputPeer(chat);
-+            search.q="#"+key(uid);
-+            search.filter=new TLRPC.TL_inputMessagesFilterEmpty();
-+            search.limit=12;
-+            ConnectionsManager.getInstance(account).sendRequest(search,(answer,error)->
-+                handler.post(()->{
-+                    if(finished)return;
-+                    if(answer instanceof TLRPC.messages_Messages && newest(chat,uid,(TLRPC.messages_Messages)answer)!=null)
-+                        receive(chat,uid,answer);
-+                    else recent(account,chat,page->receive(chat,uid,page));
-+                }));
++            // The public search index can still point at the previous version after a save.
++            recent(account,chat,8,page->{
++                if(finished)return;
++                if(page!=null && newest(chat,uid,page)!=null){receive(chat,uid,page);return;}
++                TLRPC.TL_messages_search search=new TLRPC.TL_messages_search();
++                search.peer=MessagesController.getInputPeer(chat);
++                search.q="#"+key(uid);
++                search.filter=new TLRPC.TL_inputMessagesFilterEmpty();
++                search.limit=12;
++                ConnectionsManager.getInstance(account).sendRequest(search,(answer,error)->
++                    handler.post(()->receive(chat,uid,answer)));
++            });
 +        });
 +    }
 +    static TLRPC.Message newest(TLRPC.Chat chat,long uid,TLRPC.messages_Messages list){
@@ -28236,12 +28337,18 @@ index 0000000000000000000000000000000000000000..c8dea32b876e05a9d0893e1552530c14
 +            if(answer instanceof TLRPC.messages_Messages){
 +                TLRPC.Message msg=newest(chat,uid,(TLRPC.messages_Messages)answer);
 +                if(msg!=null){
-+                    date=msg.date;postId=msg.id;
++                    date=Math.max(msg.date,msg.edit_date);postId=msg.id;
 +                    if(msg.message.endsWith(" reset")){reset=true;finish(null);return;}
 +                    TLRPC.Document doc=MessageObject.getDocument(msg);
 +                    if(doc==null || doc.size<=0 || doc.size>MAX || !"image/png".equalsIgnoreCase(doc.mime_type)){finish(null);return;}
 +                    if(!"SKgram-card.png".equalsIgnoreCase(FileLoader.getDocumentFileName(doc))){finish(null);return;}
 +
++                    if(doc.id!=0){
++                        documentKey=account+":"+uid+":"+doc.id;
++                        java.lang.ref.WeakReference<Bitmap> ref=decoded.get(documentKey);
++                        Bitmap cached=ref==null?null:ref.get();
++                        if(cached!=null && !cached.isRecycled()){finish(cached);return;}
++                    }
 +                    FileLoader loader=FileLoader.getInstance(account);
 +                    file=loader.getPathToAttach(doc,true);
 +                    if(file!=null && file.isFile() && file.length()==doc.size){decode();return;}
@@ -28292,15 +28399,16 @@ index 0000000000000000000000000000000000000000..c8dea32b876e05a9d0893e1552530c14
 +            nc.removeObserver(this,NotificationCenter.fileLoaded);
 +            nc.removeObserver(this,NotificationCenter.fileLoadFailed);
 +        }
++        if(b!=null && documentKey!=null)decoded.put(documentKey,new java.lang.ref.WeakReference<>(b));
 +        result.accept(b,reset,date,postId);
 +    }
 +}
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardStudio.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardStudio.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..9c5e2f9be558530df0160372284a6b88a6c421e4
+index 0000000000000000000000000000000000000000..a39488577f6130753289c46a5e6769b9d5c8cff7
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardStudio.java
-@@ -0,0 +1,817 @@
+@@ -0,0 +1,826 @@
 +package org.telegram.ui.Wallet;
 +
 +import android.app.Activity;
@@ -28448,7 +28556,7 @@ index 0000000000000000000000000000000000000000..9c5e2f9be558530df0160372284a6b88
 +        Bitmap cached=papers.get(k);
 +        Long last=checked.get(k);
 +        if(cached!=null && done!=null)done.accept(cached);
-+        if(last!=null && android.os.SystemClock.elapsedRealtime()-last<(cached==null?8000:20000)){
++        if(last!=null && android.os.SystemClock.elapsedRealtime()-last<1500){
 +            if(cached==null && done!=null && !keepOnError)done.accept(null);
 +            return;
 +        }
@@ -28479,6 +28587,7 @@ index 0000000000000000000000000000000000000000..9c5e2f9be558530df0160372284a6b88
 +        int resetAt=prefs(a).getInt("resetAt"+id,0);
 +        boolean useLocal=resetAt==0 || savedAt>resetAt;
 +        int startPost=prefs(a).getInt("channelPost"+id,0);
++        int startDate=prefs(a).getInt("channelDate"+id,0);
 +        boolean useDisk=useLocal || preferChannel(a,id);
 +        boolean privateEdit=prefs(a).getBoolean("deviceOnly"+id,false) && prefs(a).contains("edit"+id);
 +
@@ -28526,7 +28635,7 @@ index 0000000000000000000000000000000000000000..9c5e2f9be558530df0160372284a6b88
 +                        change.remove("resetAt"+id);
 +                    }
 +                    change.apply();
-+                    if(post>last || (!reset && !remoteFile(a,id).getBaseFile().isFile()))
++                    if(post>last || date>startDate || (!reset && !remoteFile(a,id).getBaseFile().isFile()))
 +                        cacheChannel(a,id,post,b);
 +                    checked.put(k,android.os.SystemClock.elapsedRealtime());
 +                    deliver(listeners,b);
@@ -28543,6 +28652,10 @@ index 0000000000000000000000000000000000000000..9c5e2f9be558530df0160372284a6b88
 +        if(privateEdit){lookup.networkDone=true;lookup.finish();}
 +        else new CardPost(account,lookup::remote).fetch(id);
 +    }
++    static void invalidateCheck(int account,long id){
++        checked.remove(key(account,id,true));
++        checked.remove(key(account,id,false));
++    }
 +    public static void showPublic(Activity a,int account,long id) {
 +        if(a==null) return;
 +        ImageView image=new ImageView(a);
@@ -28550,7 +28663,9 @@ index 0000000000000000000000000000000000000000..9c5e2f9be558530df0160372284a6b88
 +        ModPanel preview=new ModPanel(a,title(),true).content(image)
 +                .action(t("Готово","Готово","Done"),true,()->true);
 +        final boolean[] displayed={false};
-+        load(a,account,id,UserConfig.getInstance(account).getClientUserId()==id,b->{
++        final CardPost.Watch watch=new CardPost.Watch(image,account,id);
++        preview.setOnDismissListener(d->watch.stop());
++        Runnable refresh=()->load(a,account,id,UserConfig.getInstance(account).getClientUserId()==id,b->{
 +            if(a.isFinishing() || a.isDestroyed() || (displayed[0] && !preview.isShowing()))return;
 +            if(b==null) {
 +                if(preview.isShowing())preview.dismiss();
@@ -28559,7 +28674,9 @@ index 0000000000000000000000000000000000000000..9c5e2f9be558530df0160372284a6b88
 +            }
 +            image.setImageBitmap(b);
 +            if(!displayed[0]){displayed[0]=true;preview.show();}
-+        },false);
++        },displayed[0]);
++        watch.start(refresh);
++        refresh.run();
 +    }
 +    private static final String[] NAMES={"Aurora","Orbit","Ember","Lagoon","Iris","Graphite"};
 +    private static final int[][] THEMES={
@@ -28788,9 +28905,9 @@ index 0000000000000000000000000000000000000000..9c5e2f9be558530df0160372284a6b88
 +                .note(t("Бот публікує фон і Telegram ID у відкритому каналі @",
 +                        "Бот публикует фон и Telegram ID в открытом канале @",
 +                        "The bot publishes the background and Telegram ID in the public channel @")+CardPost.CHANNEL)
-+                .note(t("Після публікації бот спробує видалити запит із чату. Попередні дописи залишаться.",
-+                        "После публикации бот попробует удалить запрос из чата. Старые записи останутся.",
-+                        "After posting, the bot tries to remove the request from chat. Earlier posts remain public."))
++                .note(t("Після публікації бот спробує видалити запит із чату. Старі дописи можуть залишитись.",
++                        "После публикации бот попробует удалить запрос из чата. Старые записи могут остаться.",
++                        "After posting, the bot tries to remove the request from chat. Earlier posts may remain public."))
 +                .action(t("Зрозуміло","Понятно","Got it"),true,()->true).show());
 +        details.setContentDescription(t("Як працює публікація","Как работает публикация","How publishing works"));
 +        details.setTextSize(18);
@@ -29280,10 +29397,10 @@ index 6e097674876fe465b16e26905823e9dd30194440..39940434a832908c391275901c091a25
          }
      }
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletCardComponent.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletCardComponent.java
-index 3d18eedaa0488958e22b935af3cc9d84d2352403..eb5c7a50b81261a070c2dd79f70760e7d4f42cc8 100644
+index 3d18eedaa0488958e22b935af3cc9d84d2352403..15844d32f28790b762649877c2636ea9ff9ddd9c 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletCardComponent.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletCardComponent.java
-@@ -75,6 +75,54 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
+@@ -75,6 +75,60 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
      private final Matrix targetTransformMatrix = new Matrix();
      private final Matrix inverseTargetTransformMatrix = new Matrix();
      private View cardView;
@@ -29291,6 +29408,8 @@ index 3d18eedaa0488958e22b935af3cc9d84d2352403..eb5c7a50b81261a070c2dd79f70760e7
 +    private int paperRequest;
 +
 +    private Runnable paperRefresh, readyToOpen;
++    private CardPost.Watch paperWatch;
++    private android.graphics.Bitmap lastPaper;
 +    private boolean waitingForPaper;
 +
 +    private void openWhenReady() {
@@ -29302,7 +29421,7 @@ index 3d18eedaa0488958e22b935af3cc9d84d2352403..eb5c7a50b81261a070c2dd79f70760e7
 +
 +
 +    void loadPaper(android.app.Activity activity,int account,long id,boolean own){
-+        if(paperRefresh!=null)removeCallbacks(paperRefresh);
++        if(paperWatch!=null)paperWatch.stop();
 +        if(activity==null || id<=0)return;
 +        waitingForPaper=true;
 +        ((WalletCard2DView)cardView).setPaperPending(true);
@@ -29316,9 +29435,11 @@ index 3d18eedaa0488958e22b935af3cc9d84d2352403..eb5c7a50b81261a070c2dd79f70760e7
 +                        if(request==paperRequest && paperRefresh==this && !activity.isFinishing() && !activity.isDestroyed())setPaper(b);
 +                    },hasPaper);
 +                }
-+                if(isAttachedToWindow())postDelayed(this,60000);
++
 +            }
 +        };
++        paperWatch=new CardPost.Watch(this,account,id);
++        paperWatch.start(paperRefresh);
 +        paperRefresh.run();
 +    }
 +
@@ -29328,6 +29449,8 @@ index 3d18eedaa0488958e22b935af3cc9d84d2352403..eb5c7a50b81261a070c2dd79f70760e7
 +    }
 +
 +    private void setPaper(android.graphics.Bitmap b) {
++        if(!waitingForPaper && b==lastPaper && readyToOpen==null)return;
++        lastPaper=b;
 +        waitingForPaper=false;
 +        removeCallbacks(paperDeadline);
 +        hasPaper = b != null;
@@ -29338,7 +29461,7 @@ index 3d18eedaa0488958e22b935af3cc9d84d2352403..eb5c7a50b81261a070c2dd79f70760e7
      private FrameLayout frontFace;
      private OnClickListener cardClickListener;
      private final TextView cardHolderView;
-@@ -362,7 +410,7 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
+@@ -362,7 +416,7 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
          cardNumberPaint.setTextSize(9.7f * scale * px);
          cardNumberPaint.setTextAlign(Paint.Align.CENTER);
          // Same ink as the 2D and 3D engraving.
@@ -29347,7 +29470,7 @@ index 3d18eedaa0488958e22b935af3cc9d84d2352403..eb5c7a50b81261a070c2dd79f70760e7
                  : WalletGiftPalette.cardNumberColor(stickerStyle));
          final Paint.FontMetrics metrics = cardNumberPaint.getFontMetrics();
          final float baseline = -(metrics.ascent + metrics.descent) * .5f, gap = 5.6f * scale * px;
-@@ -485,7 +533,13 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
+@@ -485,7 +539,13 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
      }
  
      void whenMaterialReady(Runnable action) {
@@ -29362,19 +29485,10 @@ index 3d18eedaa0488958e22b935af3cc9d84d2352403..eb5c7a50b81261a070c2dd79f70760e7
          else action.run();
      }
  
-@@ -601,6 +655,7 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
-     @Override
-     protected void onAttachedToWindow() {
-         super.onAttachedToWindow();
-+        if(paperRefresh!=null){removeCallbacks(paperRefresh);postDelayed(paperRefresh,60000);}
-         final View parent = getParent() instanceof View ? (View) getParent() : null;
-         if (parent != null) {
-             parent.setTranslationZ(dp(16));
-@@ -620,6 +675,9 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
+@@ -620,6 +680,8 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
          if (parent != null) {
              parent.setTranslationZ(0.0f);
          }
-+        if(paperRefresh!=null)removeCallbacks(paperRefresh);
 +        removeCallbacks(paperDeadline);
 +        readyToOpen=null;
          super.onDetachedFromWindow();
@@ -45903,13 +46017,13 @@ index bc4d48b39edea0344b0d2d5595c0dca91e256a87..998b6c148d72cb52b81af22aac59b142
  RELEASE_KEY_ALIAS=androidkey
 diff --git a/tgcloud/handlers/message.js b/tgcloud/handlers/message.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..3cfe310348e4a275a95e1547fad280fbaf9161cf
+index 0000000000000000000000000000000000000000..31a2838f4ee5b83e4ea69d2c373cf4a7a8845a1d
 --- /dev/null
 +++ b/tgcloud/handlers/message.js
-@@ -0,0 +1,87 @@
+@@ -0,0 +1,150 @@
 +// BotFather > Serverless > Handlers > message. Use a dedicated bot.
 +// Grant only Post Messages in the channel. The channel creator sends /connect once.
-+import { api, cache } from 'sdk';
++import { api, cache, kv } from 'sdk';
 +
 +const channel = '@skg1400632244_list';
 +const fileName = 'SKgram-card.png';
@@ -45944,9 +46058,24 @@ index 0000000000000000000000000000000000000000..3cfe310348e4a275a95e1547fad280fb
 +  if (!Number.isSafeInteger(uid) || uid <= 0 || m.from.is_bot ||
 +      m.chat?.type !== 'private' || m.chat.id !== uid || m.forward_origin ||
 +      m.sender_chat || m.via_bot || m.business_connection_id) return;
-+  if (await cache.incr('flood:' + uid, 1, {ttl: 60}) > 8) return;
 +  const target = {chat_id: channel, disable_notification: true};
++  const lang = (m.from.language_code || 'en').toLowerCase().split(/[-_]/)[0];
++  const t = (uk, ru, en) => lang === 'uk' ? uk : lang === 'ru' ? ru : en;
 +  const reply = text => api.sendMessage({chat_id: uid, text});
++  const prompt = t('Будь ласка, видаліть чат із цим ботом, але не блокуйте його. Він потрібен для оновлення картки.',
++    'Пожалуйста, удалите чат с этим ботом, но не блокируйте его. Он нужен для обновления карты.',
++    'Please delete this chat, but do not block the bot. You need it to update your card.');
++  const busy = t('Спробуйте зберегти ще раз за хвилину.', 'Повторите сохранение через минуту.', 'Try saving again in a minute.');
++  const count = await cache.incr('flood:' + uid, 1, {ttl: 60});
++  if (count > 8) return count === 9 ? reply(busy) : undefined;
++  if (m.text === '/start' || m.text === '/status') {
++    try {
++      const me = await api.getMe({});
++      const rights = await api.getChatMember({chat_id: channel, user_id: me.id});
++      if (rights.can_post_messages) return reply('SKgram v15 • ' + channel + ' ✓');
++    } catch {}
++    return reply(t('Перевірте права бота на публікацію.', 'Проверьте права бота на публикацию.', 'Check bot posting rights.'));
++  }
 +  if (m.text === '/connect') {
 +    const owner = await api.getChatMember({chat_id: channel, user_id: uid});
 +    if (owner.status !== 'creator') return;
@@ -45958,8 +46087,6 @@ index 0000000000000000000000000000000000000000..3cfe310348e4a275a95e1547fad280fb
 +  }
 +  // Never accept a client-supplied destination, user ID or public caption.
 +  const tag = '#SKgramCard' + uid;
-+  const lang = (m.from.language_code || 'en').toLowerCase().split(/[-_]/)[0];
-+  const t = (uk, ru, en) => lang === 'uk' ? uk : lang === 'ru' ? ru : en;
 +  const doc = m.document;
 +  const command = doc ? m.caption : m.text;
 +  const cleanup = command === '/skgram_reset_v1 cleanup' || command === '/skgram_publish_v1 cleanup';
@@ -45969,28 +46096,78 @@ index 0000000000000000000000000000000000000000..3cfe310348e4a275a95e1547fad280fb
 +      !(doc.file_size > 0 && doc.file_size <= 4194304))) return;
 +  const failed = t('Не вдалося підтвердити публікацію. Спробуйте пізніше.',
 +    'Не удалось подтвердить публикацию. Попробуйте позже.', 'Could not confirm publication. Try again later.');
++  // Keys are derived only from the verified private sender. Never trust a caption as a post ID.
++  const stateKey = 'card:v15:' + uid;
++  const lock = 'lock:' + stateKey;
++  const delivery = 'delivery:' + uid + ':' + m.message_id;
++  if (!await cache.add(lock, m.message_id, {ttl: 90})) return reply(busy);
 +  try {
-+    if (!await cache.add('delivery:' + uid + ':' + m.message_id, true, {ttl: 600})) return;
++    const old = await kv.get(stateKey, {consistent: true});
++    if (old && old.request === m.message_id) {
++      if (!old.notified) {
++        await reply(prompt);
++        await kv.set(stateKey, {...old, notified:true});
++      }
++      return;
++    }
++    if (old && old.request > m.message_id) return;
++    if (!await cache.add(delivery, true, {ttl: 600})) return;
 +    const member = await api.getChatMember({chat_id: channel, user_id: uid});
 +    if (member.status === 'kicked') return reply(failed);
-+    if (reset) {
-+      await api.sendMessage({...target, text: tag + ' reset'});
-+    } else {
++    if (!reset) {
 +      const bytes = await api.getFileContent(doc.file_id);
 +      if (!isCard(bytes)) return reply(t('Невірний формат фону.', 'Неверный формат фона.', 'Invalid background format.'));
-+      await api.sendDocument({...target, document: doc.file_id, caption: tag});
 +    }
-+  } catch {
-+    return reply(failed);
-+  }
-+  // Older clients have not consented to cleanup. Never touch any other message.
-+  if (cleanup) {
++    const now = Math.floor(Date.now()/1000);
++    let post;
++    // A channel post older than the deletion window can still have its media replaced.
++    if (!reset && old && !old.reset && old.id > 0 && now-old.date >= 47*3600) {
++      try {
++        post = await api.editMessageMedia({chat_id:channel, message_id:old.id,
++          media:{type:'document',media:doc.file_id,caption:tag}});
++      } catch (error) {
++        if (/message is not modified/i.test(error.description || error.message || '')) {
++          post = {message_id:old.id,date:old.date};
++        } else if (!/not found|can.t be edited|message_id_invalid/i.test(error.description || error.message || '')) {
++          throw error;
++        }
++      }
++    }
++    if (!post) post = reset
++      ? await api.sendMessage({...target, text: tag + ' reset'})
++      : await api.sendDocument({...target, document: doc.file_id, caption: tag});
++    if (!Number.isSafeInteger(post.message_id) || post.message_id<=0) return reply(failed);
++    const previous = old ? [...(old.pending || []), {id:old.id,date:old.date}] : [];
++    const state = {id:post.message_id,date:post.date || now,reset,request:m.message_id,
++      notified:false,pending:previous.filter(x=>x.id>0 && x.id!==post.message_id && now-x.date<172800).slice(-4)};
++    let stored=false;
++    try { await kv.set(stateKey,state); stored=true; } catch { console.warn('Card state write failed'); }
++    // A successful upload must not be reported as failed because a separate DM or deletion failed.
 +    try {
-+      await api.deleteMessage({chat_id: uid, message_id: m.message_id});
-+    } catch {
-+      // The publication succeeded. Keep the reminder even if deletion was unavailable.
++      await reply(prompt);
++      state.notified=true;
++    } catch (error) {
++      console.warn('Card reply failed',error.error_code || error.type);
++      if (!error.parameters?.retry_after && error.error_code!==403) {
++        try { await reply(prompt); state.notified=true; } catch { console.warn('Card reply retry failed'); }
++      }
 +    }
++    if (cleanup && state.notified) {
++      try { await api.deleteMessage({chat_id:uid,message_id:m.message_id}); } catch {}
++    }
++    if (stored) {
++      const pending=[];
++      for (const item of state.pending) {
++        try { await api.deleteMessage({chat_id:channel,message_id:item.id}); }
++        catch { pending.push(item); console.warn('Previous card deletion failed'); }
++      }
++      state.pending=pending;
++      try { await kv.set(stateKey,state); } catch { console.warn('Card state update failed'); }
++    }
++  } catch (error) {
++    console.warn('Card publish failed',error.error_code || error.type);
++    return reply(failed);
++  } finally {
++    if (await cache.get(lock) === m.message_id) await cache.delete(lock);
 +  }
-+  return reply(t('Можете видалити цей чат. Не блокуйте бота, щоб і надалі оновлювати картку.',
-+    'Можете удалить этот чат. Не блокируйте бота, чтобы и дальше обновлять карту.', 'You can delete this chat. Please keep the bot unblocked so you can update your card again.'));
 +}
