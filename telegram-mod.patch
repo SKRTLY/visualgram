@@ -9867,10 +9867,10 @@ index 0000000000000000000000000000000000000000..0c09e6b224e64b67d91282f2f53f94f2
 +}
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/mod/ModTicks.java b/TMessagesProj/src/main/java/org/telegram/messenger/mod/ModTicks.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..99157c47609988f4da961b929ecae52b74977d0c
+index 0000000000000000000000000000000000000000..2abf4441e8fe5a749c451c8115b6d7234c7448bf
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/mod/ModTicks.java
-@@ -0,0 +1,274 @@
+@@ -0,0 +1,267 @@
 +package org.telegram.messenger.mod;
 +
 +import static org.telegram.messenger.AndroidUtilities.dp;
@@ -9994,22 +9994,13 @@ index 0000000000000000000000000000000000000000..99157c47609988f4da961b929ecae52b
 +        c.restore();
 +    }
 +
-+    // One motif per style. The check count, not emoji overlap, conveys the status.
-+    private static final int[] accents={0,0xfffb5578,0xffe9ab22,0xfffa7746,0xffefab29,0xff44aff5,
-+        0xffed72ad,0xff39b583,0xff7187ff,0xffd49e29,0xff6386e3,0xffff9732,0xffaa77ef,
-+        0xffe16a99,0xffe34d6f,0xffe78944,0xffee77b2,0xff7399bd,0xff9394ee,0xffe0a435};
-+    private static void motif(Canvas c,int id,float right,float cy,boolean read,int alpha,int color){
-+        c.save();
-+        c.translate(right,cy);
-+        float scale=dp(18)/18f;c.scale(scale,scale);
-+        drawEmoji(c,EMOJI[id],-13.1f,0,9.6f,read?alpha:alpha*3/4);
-+        line.setStyle(Paint.Style.STROKE);line.setStrokeCap(Paint.Cap.ROUND);line.setStrokeJoin(Paint.Join.ROUND);
-+        line.setStrokeWidth(1.35f);line.setColor(read?accents[id]:color);
-+        line.setAlpha(Math.min(255,Math.max(0,alpha)));
-+        mark.reset();
-+        mark.moveTo(-7,0);mark.lineTo(-5,2.2f);mark.lineTo(-.8f,-2.8f);
-+        if(read){mark.moveTo(-9.6f,.4f);mark.lineTo(-8,2.2f);mark.lineTo(-4,-2.8f);}
-+        c.drawPath(mark,line);c.restore();
++    // Reserve the full pair even while unread so the timestamp never jumps.
++    private static void motif(Canvas c,int id,float right,float cy,boolean read,int alpha){
++        float step=dp(24)*0.5f;
++        float x=right-step*0.5f;
++        float size=step*0.84f;
++        if(read)drawEmoji(c,EMOJI[id],x-step,cy,size,alpha);
++        drawEmoji(c,EMOJI[id],x,cy,size,read?alpha:alpha*3/4);
 +    }
 +
 +    private static final Paint emojiPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -10075,6 +10066,7 @@ index 0000000000000000000000000000000000000000..99157c47609988f4da961b929ecae52b
 +            return 0;
 +        }
 +        int tick = ModSettings.getMyTick();
++        if (isEmoji(tick)) return dp(24)-dp(14);
 +        if (isText(tick)) {
 +            // the standard check area is about 14dp wider than the room that the text needs to leave
 +            return Math.max(0, textWidth(tick) - dp(14));
@@ -10085,6 +10077,7 @@ index 0000000000000000000000000000000000000000..99157c47609988f4da961b929ecae52b
 +    /** Width that my own text tick needs in the chat list beyond the standard check area (stdWidth). */
 +    public static int listExtra(int stdWidth) {
 +        final int tick = ModSettings.getMyTick();
++        if (isEmoji(tick)) return Math.max(0, dp(24)-stdWidth);
 +        return isText(tick) ? Math.max(0, textWidth(tick) - stdWidth) : 0;
 +    }
 +
@@ -10107,12 +10100,12 @@ index 0000000000000000000000000000000000000000..99157c47609988f4da961b929ecae52b
 +        if (!isEmoji(tick)) {
 +            return;
 +        }
-+        motif(canvas,tick,rightEdge,centerY,viewed,alpha255,color);
++        motif(canvas,tick,rightEdge,centerY,viewed,alpha255);
 +    }
 +
 +    /** Width of the tick area for the preview in the settings screen. */
 +    public static int previewWidth(int tick) {
-+        return isText(tick) ? textWidth(tick) : dp(22);
++        return isText(tick) ? textWidth(tick) : dp(isEmoji(tick) ? 24 : 22);
 +    }
 +
 +    /** Preview in the settings screen: draws a tick of the given style, without touching the saved setting. */
@@ -10124,7 +10117,7 @@ index 0000000000000000000000000000000000000000..99157c47609988f4da961b929ecae52b
 +        if (isText(tick)) {
 +            drawText(canvas, pair(tick)[viewed ? 1 : 0], rightEdge, centerY, Paint.Align.RIGHT, 255, color);
 +        } else if (isEmoji(tick)) {
-+            motif(canvas,tick,rightEdge,centerY,viewed,255,color);
++            motif(canvas,tick,rightEdge,centerY,viewed,255);
 +        }
 +    }
 +
@@ -12034,15 +12027,16 @@ index b496407310a7d5dcfa6deb53fce561075d549d20..789f640032ae498bcb5ccf02d13bbaba
  			}
  			items.add(UItem.asShadow(null));
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatActionCell.java b/TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatActionCell.java
-index 270ccb70352deaab0faa7d62374c3250e06778f2..7e22f30c0abf4db7badcd5c8137c45b8037be088 100644
+index 270ccb70352deaab0faa7d62374c3250e06778f2..9a23fe775b7c1960cee95229dd8573fd34c665f3 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatActionCell.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatActionCell.java
-@@ -483,6 +483,17 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
+@@ -483,6 +483,18 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
      private TextPaint giftSubtitlePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
  
      private TLRPC.Document giftSticker;
 +    // SKgram: a received gift that was not opened yet shows an envelope / scratch card instead of itself (0 = not wrapped)
 +    private int modGiftWrap;
++    private CharSequence modGiftNotice;
 +    private final Runnable modWrapListener = () -> {
 +        if (currentMessageObject != null && currentMessageObject.messageOwner != null
 +                && currentMessageObject.messageOwner.action instanceof TLRPC.TL_messageActionStarGift
@@ -12055,15 +12049,27 @@ index 270ccb70352deaab0faa7d62374c3250e06778f2..7e22f30c0abf4db7badcd5c8137c45b8
      private TLRPC.VideoSize giftEffectAnimation;
      private RadialProgress2 radialProgress = new RadialProgress2(this);
      private int giftPremiumAdditionalHeight;
-@@ -661,6 +672,7 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
-         if (!walletStateChanged && currentMessageObject == messageObject && (textLayout == null || TextUtils.equals(textLayout.getText(), messageObject.messageText)) && (hasReplyMessage || messageObject.replyMessageObject == null) && !force && messageObject.type != MessageObject.TYPE_SUGGEST_PHOTO && !messageObject.forceUpdate) {
+@@ -658,9 +670,10 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
+         final boolean walletStateChanged = messageObject.messageOwner != null
+                 && messageObject.messageOwner.action instanceof TLRPC.TL_messageActionGramTransfer
+                 && walletSendState != messageObject.messageOwner.send_state;
+-        if (!walletStateChanged && currentMessageObject == messageObject && (textLayout == null || TextUtils.equals(textLayout.getText(), messageObject.messageText)) && (hasReplyMessage || messageObject.replyMessageObject == null) && !force && messageObject.type != MessageObject.TYPE_SUGGEST_PHOTO && !messageObject.forceUpdate) {
++        if (!walletStateChanged && currentMessageObject == messageObject && (textLayout == null || TextUtils.equals(textLayout.getText(), modGiftNotice != null ? modGiftNotice : messageObject.messageText)) && (hasReplyMessage || messageObject.replyMessageObject == null) && !force && messageObject.type != MessageObject.TYPE_SUGGEST_PHOTO && !messageObject.forceUpdate) {
              return;
          }
 +        modGiftWrap = org.telegram.messenger.mod.ModWrap.forMessage(currentAccount, messageObject);
          if (BuildVars.DEBUG_PRIVATE_VERSION && Thread.currentThread() != ApplicationLoader.applicationHandler.getLooper().getThread()) {
              FileLog.e(new IllegalStateException("Wrong thread!!!"));
          }
-@@ -949,7 +961,7 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
+@@ -673,6 +686,7 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
+         botButtonsByPosition.clear();
+         botButtonsLayout = null;
+         */
++        modGiftNotice = giftNotice(messageObject);
+         accessibilityText = null;
+         boolean messageIdChanged = currentMessageObject == null || currentMessageObject.stableId != messageObject.stableId;
+         if (currentMessageObject != null) {
+@@ -949,7 +963,7 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
                  } else if (messageObject.messageOwner.action instanceof TLRPC.TL_messageActionStarGift) {
                      parentObject = messageObject;
                      final TLRPC.TL_messageActionStarGift action = (TLRPC.TL_messageActionStarGift) messageObject.messageOwner.action;
@@ -12072,7 +12078,7 @@ index 270ccb70352deaab0faa7d62374c3250e06778f2..7e22f30c0abf4db7badcd5c8137c45b8
                          document = action.gift.sticker;
                      }
                  } else if (messageObject.messageOwner.action instanceof TLRPC.TL_messageActionStarGiftUnique && ((TLRPC.TL_messageActionStarGiftUnique) messageObject.messageOwner.action).refunded) {
-@@ -1077,6 +1089,9 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
+@@ -1077,6 +1091,9 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
  
                  forceWasUnread = messageObject.wasUnread;
                  giftSticker = document;
@@ -12082,7 +12088,7 @@ index 270ccb70352deaab0faa7d62374c3250e06778f2..7e22f30c0abf4db7badcd5c8137c45b8
                  if (document != null) {
                      imageReceiver.setAllowStartLottieAnimation(true);
                      if (messageObject.type != MessageObject.TYPE_GIFT_THEME_UPDATE && messageObject.type != MessageObject.TYPE_COMMUNITY_CHANGED && messageObject.type != MessageObject.TYPE_GIFT_OFFER) {
-@@ -1262,6 +1277,7 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
+@@ -1262,6 +1279,7 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
      @Override
      protected void onDetachedFromWindow() {
          super.onDetachedFromWindow();
@@ -12090,7 +12096,7 @@ index 270ccb70352deaab0faa7d62374c3250e06778f2..7e22f30c0abf4db7badcd5c8137c45b8
          attachedToWindow = false;
          DownloadController.getInstance(currentAccount).removeLoadingFileObserver(this);
          imageReceiver.onDetachedFromWindow();
-@@ -1304,6 +1320,7 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
+@@ -1304,6 +1322,7 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
      @Override
      protected void onAttachedToWindow() {
          super.onAttachedToWindow();
@@ -12098,7 +12104,19 @@ index 270ccb70352deaab0faa7d62374c3250e06778f2..7e22f30c0abf4db7badcd5c8137c45b8
          attachedToWindow = true;
          imageReceiver.onAttachedToWindow();
          setStarsPaused(false);
-@@ -1761,6 +1778,16 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
+@@ -1670,8 +1689,9 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
+                         final int line = textLayout.getLineForVertical((int) y);
+                         final int off = textLayout.getOffsetForHorizontal(line, x);
+                         final float left = textLayout.getLineLeft(line);
+-                        if (left <= x && left + textLayout.getLineWidth(line) >= x && messageObject.messageText instanceof Spannable) {
+-                            Spannable buffer = (Spannable) messageObject.messageText;
++                        CharSequence linkedText = modGiftNotice == null ? messageObject.messageText : textLayout.getText();
++                        if (left <= x && left + textLayout.getLineWidth(line) >= x && linkedText instanceof Spanned) {
++                            Spanned buffer = (Spanned) linkedText;
+                             URLSpan[] link = buffer.getSpans(off, off, URLSpan.class);
+ 
+                             if (link.length != 0) {
+@@ -1761,6 +1781,16 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
          } else if (currentMessageObject.messageOwner.action instanceof TLRPC.TL_messageActionStarGift) {
              final TLRPC.TL_messageActionStarGift action = (TLRPC.TL_messageActionStarGift) currentMessageObject.messageOwner.action;
              if (action.forceIn) return;
@@ -12115,7 +12133,65 @@ index 270ccb70352deaab0faa7d62374c3250e06778f2..7e22f30c0abf4db7badcd5c8137c45b8
  //            StarsIntroActivity.showActionGiftSheet(getContext(), currentAccount, currentMessageObject.getDialogId(), currentMessageObject.isOutOwner(), currentMessageObject.messageOwner.date, currentMessageObject.getId(), action, themeDelegate);
              new StarGiftSheet(getContext(), currentAccount, currentMessageObject.getDialogId(), themeDelegate)
                  .set(currentMessageObject)
-@@ -2535,6 +2562,14 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
+@@ -2278,6 +2308,39 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
+ 
+     private ColoredImageSpan upgradeIconSpan;
+ 
++    // Only the display text changes. Telegram keeps the original action for the gift sheet.
++    private CharSequence giftNotice(MessageObject message) {
++        if (message == null || message.messageOwner == null || message.messageOwner.action == null || message.isOutOwner()) return null;
++        TLRPC.MessageAction action = message.messageOwner.action;
++        if (modGiftWrap == 0) {
++            if (action instanceof TLRPC.TL_messageActionStarGift) {
++                TLRPC.TL_messageActionStarGift gift = (TLRPC.TL_messageActionStarGift) action;
++                if (gift.refunded || gift.prepaid_upgrade || gift.auction_acquired || gift.forceIn
++                        || gift.peer != null || message.getDialogId() <= 0
++                        || message.getDialogId() == UserConfig.getInstance(currentAccount).getClientUserId()) return null;
++            } else if (!(action instanceof TLRPC.TL_messageActionGiftStars
++                    || action instanceof TLRPC.TL_messageActionGiftTon
++                    || action instanceof TLRPC.TL_messageActionGiftPremium
++                    || (action instanceof TLRPC.TL_messageActionGiftCode
++                        && ((TLRPC.TL_messageActionGiftCode) action).boost_peer == null))) return null;
++            if (!org.telegram.messenger.mod.ModWrap.enabled()) return null;
++        }
++        long from = message.getFromChatId();
++        if (action instanceof TLRPC.TL_messageActionStarGift) {
++            TLRPC.Peer peer = ((TLRPC.TL_messageActionStarGift) action).from_id;
++            if (peer != null) from = DialogObject.getPeerDialogId(peer);
++        } else if (action instanceof TLRPC.TL_messageActionStarGiftUnique) {
++            TLRPC.Peer peer = ((TLRPC.TL_messageActionStarGiftUnique) action).from_id;
++            if (peer != null) from = DialogObject.getPeerDialogId(peer);
++        }
++        TLObject sender = MessagesController.getInstance(currentAccount).getUserOrChat(from);
++        if (sender == null || UserObject.isService(from) || action instanceof TLRPC.TL_messageActionGiftTon) {
++            return org.telegram.messenger.mod.ModStrings.t("Вам надіслали подарунок", "Вам отправили подарок", "You received a gift");
++        }
++        return MessageObject.replaceWithLink(org.telegram.messenger.mod.ModStrings.t(
++                "un1 надіслав(ла) вам подарунок", "un1 отправил(а) Вам подарок", "un1 sent you a gift"), "un1", sender);
++    }
++
+     private void buildLayout() {
+         giftRectEmpty = false;
+ 
+@@ -2323,6 +2386,8 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
+         } else {
+             text = customText;
+         }
++        final CharSequence notice = modGiftNotice;
++        if (notice != null) text = notice;
+         if (currentMessageObject != null && currentMessageObject.isRepostPreview) {
+             text = "";
+         }
+@@ -2386,7 +2451,7 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
+                 if (messageObject.messageOwner.action instanceof TLRPC.TL_messageActionGiftStars) {
+                     stars = ((TLRPC.TL_messageActionGiftStars) messageObject.messageOwner.action).stars;
+                     createGiftPremiumLayouts(
+-                        formatPluralStringComma("ActionGiftStarsTitle", (int) stars),
++                        notice != null ? getString(R.string.ActionStarGift) : formatPluralStringComma("ActionGiftStarsTitle", (int) stars),
+                         null,
+                         null, AndroidUtilities.replaceTags(currentMessageObject.isOutOwner() ? formatString(R.string.ActionGiftStarsSubtitle, UserObject.getForcedFirstName(user)) : getString(R.string.ActionGiftStarsSubtitleYou)),
+                         false, getString(R.string.ActionGiftStarsView),
+@@ -2535,6 +2600,14 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
                              releasedBy = StarGiftSheet.replaceSingleTagToLink(LocaleController.formatString(R.string.Gift2ActionReleasedBy, "@" + username), null);
                          }
                      }
@@ -12130,7 +12206,19 @@ index 270ccb70352deaab0faa7d62374c3250e06778f2..7e22f30c0abf4db7badcd5c8137c45b8
                      createGiftPremiumLayouts(
                          sb,
                          null,
-@@ -3248,6 +3283,10 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
+@@ -2547,9 +2620,9 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
+                             false);
+                 } else if (messageObject.messageOwner.action instanceof TLRPC.TL_messageActionGiftTon) {
+                     createGiftPremiumLayouts(
+-                        getString(R.string.ActionGiftTonTitle),
++                        notice != null ? getString(R.string.ActionStarGift) : getString(R.string.ActionGiftTonTitle),
+                         null,
+-                        null, currentMessageObject.messageText,
++                        null, notice != null ? notice : currentMessageObject.messageText,
+                         false, getString(R.string.ActionGiftStarsView),
+                         11, null,
+                         giftRectSize,
+@@ -3248,6 +3321,10 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
                  avatarStoryParams.storyId = messageObject.messageOwner.media.id;
                  StoriesUtilities.drawAvatarWithStory(dialogId, canvas, imageReceiver, avatarStoryParams);
               //   imageReceiver.draw(canvas);
@@ -12141,6 +12229,16 @@ index 270ccb70352deaab0faa7d62374c3250e06778f2..7e22f30c0abf4db7badcd5c8137c45b8
              } else {
                  imageReceiver.draw(canvas);
              }
+@@ -4386,7 +4463,8 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
+             return;
+         }
+         if (accessibilityText == null) {
+-            CharSequence text = !TextUtils.isEmpty(customText) ? customText : messageObject.messageText;
++            CharSequence notice = modGiftNotice;
++            CharSequence text = !TextUtils.isEmpty(customText) ? customText : notice != null ? notice : messageObject.messageText;
+             SpannableStringBuilder sb = new SpannableStringBuilder(text);
+             CharacterStyle[] links = sb.getSpans(0, sb.length(), ClickableSpan.class);
+             for (CharacterStyle link : links) {
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatMessageCell.java b/TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatMessageCell.java
 index a96c7d9d9acc0be460f02ea12fa90515d14142a6..670b94a16468b530277c719c669aab52f48dd0a8 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatMessageCell.java

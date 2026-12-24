@@ -3,6 +3,9 @@ name: Build SKgram APK
 # Запускається вручну: вкладка Actions -> Build SKgram APK -> Run workflow
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['telegram-mod.patch']
 
 jobs:
   build:
