@@ -3,6 +3,9 @@ name: Build SKgram APK
 # Запускається вручну: вкладка Actions -> Build SKgram APK -> Run workflow
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['telegram-mod.patch']
 
 jobs:
   build:
@@ -258,6 +261,9 @@ jobs:
           grep -q 'CHANNEL="skg1400632244_list"' CardPost.java
           grep -q 'void crop(Bitmap src)' CardStudio.java
           grep -q 'target.bot.id' CardPost.java
+          test "$(grep -c 'textRow("' ../ModSettingsActivity.java)" = 19
+          grep -q 'ModTexts.activity("typing"' ../../messenger/MessagesController.java
+          grep -q 'class ModTexts' ../../messenger/mod/ModTexts.java
           if grep -Eq 'writable\(chat\)|this::sharingOptions|setDeviceOnly\(' CardPost.java CardStudio.java; then exit 1; fi
 
           grep -q '/skgram_publish_v1 cleanup' CardPost.java
