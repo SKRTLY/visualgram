@@ -27421,10 +27421,10 @@ index 3985d89ad7df03d2d82e5df47b9b1450ad397e32..4b0ef8407ae66dcb4bd18ef44dde709f
              req1.last_name = user.last_name = lastNameEdit.getText().toString();
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardPost.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardPost.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..1d55062e285251cc8aced1ea54c42fd4b3c62272
+index 0000000000000000000000000000000000000000..c8dea32b876e05a9d0893e1552530c1477218081
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardPost.java
-@@ -0,0 +1,221 @@
+@@ -0,0 +1,252 @@
 +package org.telegram.ui.Wallet;
 +
 +import android.graphics.Bitmap;
@@ -27451,17 +27451,35 @@ index 0000000000000000000000000000000000000000..1d55062e285251cc8aced1ea54c42fd4
 +    }
 +    static String key(long uid){return "SKgramCard"+uid;}
 +    interface Resolved { void accept(TLRPC.Chat chat); }
-+    static void resolve(int account,Resolved callback){
++    // Reuse the resolved channel for profile lookups only. Always verify it afresh on save.
++    private static final java.util.HashMap<Integer,ChannelEntry> channels=new java.util.HashMap<>();
++    private static final class ChannelEntry {
++        final long viewer,when;
++        final TLRPC.Chat chat;
++        ChannelEntry(long owner,TLRPC.Chat value){
++            viewer=owner;chat=value;when=android.os.SystemClock.elapsedRealtime();
++        }
++    }
++    private static void resolve(int account,boolean refresh,Resolved callback){
++        long viewer=UserConfig.getInstance(account).getClientUserId();
++        if(viewer<=0){callback.accept(null);return;}
++        ChannelEntry entry=channels.get(account);
++        if(!refresh && entry!=null && entry.viewer==viewer &&
++                android.os.SystemClock.elapsedRealtime()-entry.when<60000){
++            callback.accept(entry.chat);return;
++        }
 +        TLRPC.TL_contacts_resolveUsername req=new TLRPC.TL_contacts_resolveUsername();
 +        req.username=CHANNEL;
 +        ConnectionsManager.getInstance(account).sendRequest(req,(answer,error)->
 +            new Handler(Looper.getMainLooper()).post(()->{
++                if(UserConfig.getInstance(account).getClientUserId()!=viewer){callback.accept(null);return;}
 +                if(answer instanceof TLRPC.TL_contacts_resolvedPeer){
 +                    TLRPC.TL_contacts_resolvedPeer peer=(TLRPC.TL_contacts_resolvedPeer)answer;
 +                    for(TLRPC.Chat chat:peer.chats){
 +                        if(peer.peer!=null && chat.id==peer.peer.channel_id && chat.broadcast &&
 +                           ChatObject.isChannel(chat) && CHANNEL.equalsIgnoreCase(ChatObject.getPublicUsername(chat))){
 +                            MessagesController.getInstance(account).putChat(chat,false);
++                            channels.put(account,new ChannelEntry(viewer,chat));
 +                            callback.accept(chat);return;
 +                        }
 +                    }
@@ -27469,15 +27487,9 @@ index 0000000000000000000000000000000000000000..1d55062e285251cc8aced1ea54c42fd4
 +                callback.accept(null);
 +            }));
 +    }
-+    static boolean writable(TLRPC.Chat chat){
-+        return chat!=null && (chat.creator || chat.admin_rights!=null && chat.admin_rights.post_messages);
-+    }
 +    static final class Target {
-+        final TLRPC.Chat channel;
 +        final TLRPC.User bot;
-+        Target(TLRPC.Chat c,TLRPC.User u){channel=c;bot=u;}
-+        long peer(){return bot==null?-channel.id:bot.id;}
-+        String consentKey(long uid){return "public-v1:"+uid+":"+channel.id+":"+peer()+(bot==null?"":":cleanup");}
++        Target(TLRPC.User user){bot=user;}
 +    }
 +    interface Destination {void accept(Target target);}
 +    static final java.util.regex.Pattern RELAY=java.util.regex.Pattern.compile(
@@ -27493,18 +27505,22 @@ index 0000000000000000000000000000000000000000..1d55062e285251cc8aced1ea54c42fd4
 +        }
 +        return marker;
 +    }
++    interface Page {void accept(TLRPC.messages_Messages page);}
++    // Use history when the hashtag has not reached the Telegram search index yet.
++    private static void recent(int account,TLRPC.Chat chat,Page done){
++        TLRPC.TL_messages_getHistory req=new TLRPC.TL_messages_getHistory();
++        req.peer=MessagesController.getInputPeer(chat);
++        req.limit=32;
++        ConnectionsManager.getInstance(account).sendRequest(req,(page,error)->
++            new Handler(Looper.getMainLooper()).post(()->done.accept(
++                page instanceof TLRPC.messages_Messages?(TLRPC.messages_Messages)page:null)));
++    }
 +    static void destination(int account,Destination done){
 +        Handler ui=new Handler(Looper.getMainLooper());
-+        resolve(account,chat->{
++        resolve(account,true,chat->{
 +            if(chat==null){done.accept(null);return;}
-+            if(writable(chat)){done.accept(new Target(chat,null));return;}
-+            TLRPC.TL_messages_search q=new TLRPC.TL_messages_search();
-+            q.peer=MessagesController.getInputPeer(chat);
-+            q.q="SKgramRelayV1";
-+            q.filter=new TLRPC.TL_inputMessagesFilterEmpty();
-+            q.limit=10;
-+            ConnectionsManager.getInstance(account).sendRequest(q,(page,error)->ui.post(()->{
-+                String text=page instanceof TLRPC.messages_Messages?relayMarker(chat.id,(TLRPC.messages_Messages)page):null;
++            Page verify=page->{
++                String text=page==null?null:relayMarker(chat.id,page);
 +                java.util.regex.Matcher m=RELAY.matcher(text==null?"":text);
 +                if(!m.matches()){done.accept(null);return;}
 +                long botId=Long.parseLong(m.group(2));
@@ -27517,12 +27533,22 @@ index 0000000000000000000000000000000000000000..1d55062e285251cc8aced1ea54c42fd4
 +                            if(peer.peer!=null && peer.peer.user_id==botId && user.id==botId && user.bot &&
 +                                    !user.deleted && lookup.username.equalsIgnoreCase(user.username)){
 +                                MessagesController.getInstance(account).putUser(user,false);
-+                                done.accept(new Target(chat,user));return;
++                                done.accept(new Target(user));return;
 +                            }
 +                        }
 +                    }
 +                    done.accept(null);
 +                }));
++            };
++            TLRPC.TL_messages_search q=new TLRPC.TL_messages_search();
++            q.peer=MessagesController.getInputPeer(chat);
++            q.q="#SKgramRelayV1";
++            q.filter=new TLRPC.TL_inputMessagesFilterEmpty();
++            q.limit=10;
++            ConnectionsManager.getInstance(account).sendRequest(q,(answer,error)->ui.post(()->{
++                TLRPC.messages_Messages page=answer instanceof TLRPC.messages_Messages?(TLRPC.messages_Messages)answer:null;
++                if(page!=null && relayMarker(chat.id,page)!=null)verify.accept(page);
++                else recent(account,chat,verify);
 +            }));
 +        });
 +    }
@@ -27538,8 +27564,8 @@ index 0000000000000000000000000000000000000000..1d55062e285251cc8aced1ea54c42fd4
 +        filename.file_name="SKgram-card.png";
 +        doc.attributes.add(filename);
 +        SendMessagesHelper.SendMessageParams params=SendMessagesHelper.SendMessageParams.of(
-+            doc,null,png.getAbsolutePath(),target.peer(),null,null,
-+            target.bot==null?"#"+key(uid):"/skgram_publish_v1 cleanup",null,null,null,
++            doc,null,png.getAbsolutePath(),target.bot.id,null,null,
++            "/skgram_publish_v1 cleanup",null,null,null,
 +            false,0,0,0,null,null,false);
 +        SendMessagesHelper.getInstance(account).sendMessage(params);
 +        return true;
@@ -27560,16 +27586,21 @@ index 0000000000000000000000000000000000000000..1d55062e285251cc8aced1ea54c42fd4
 +    private int date,postId;
 +    void fetch(long uid){
 +        handler.postDelayed(timeout,18000);
-+        resolve(account,chat->{
++        resolve(account,false,chat->{
 +            if(finished)return;
 +            if(chat==null){finish(null);return;}
 +            TLRPC.TL_messages_search search=new TLRPC.TL_messages_search();
 +            search.peer=MessagesController.getInputPeer(chat);
-+            search.q=key(uid);
++            search.q="#"+key(uid);
 +            search.filter=new TLRPC.TL_inputMessagesFilterEmpty();
 +            search.limit=12;
 +            ConnectionsManager.getInstance(account).sendRequest(search,(answer,error)->
-+                handler.post(()->receive(chat,uid,answer)));
++                handler.post(()->{
++                    if(finished)return;
++                    if(answer instanceof TLRPC.messages_Messages && newest(chat,uid,(TLRPC.messages_Messages)answer)!=null)
++                        receive(chat,uid,answer);
++                    else recent(account,chat,page->receive(chat,uid,page));
++                }));
 +        });
 +    }
 +    static TLRPC.Message newest(TLRPC.Chat chat,long uid,TLRPC.messages_Messages list){
@@ -27648,10 +27679,10 @@ index 0000000000000000000000000000000000000000..1d55062e285251cc8aced1ea54c42fd4
 +}
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardStudio.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardStudio.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..df9180d34b2fde41f44a773ae0d9fa9a7f02b1bd
+index 0000000000000000000000000000000000000000..88ecbc4cdd7412052fd03861c0e86780f3dcc61d
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardStudio.java
-@@ -0,0 +1,821 @@
+@@ -0,0 +1,812 @@
 +package org.telegram.ui.Wallet;
 +
 +import android.app.Activity;
@@ -27688,7 +27719,7 @@ index 0000000000000000000000000000000000000000..df9180d34b2fde41f44a773ae0d9fa9a
 +        if(id<=0)return;
 +        new android.os.Handler(android.os.Looper.getMainLooper()).post(()->forget(id));
 +        android.content.SharedPreferences store=context.getSharedPreferences("card-studio",0);
-+        android.content.SharedPreferences.Editor options=store.edit().remove("shared"+id).remove("auto"+id)
++        android.content.SharedPreferences.Editor options=store.edit().remove("hasLayers"+id).remove("shared"+id).remove("auto"+id)
 +                .remove("channelPost"+id).remove("channelDate"+id).remove("savedAt"+id).remove("resetAt"+id).remove("edit"+id).remove("deviceOnly"+id);
 +        for(String k:store.getAll().keySet())if(k.startsWith("public-v1:"+id+":"))options.remove(k);
 +        options.apply();
@@ -27763,7 +27794,7 @@ index 0000000000000000000000000000000000000000..df9180d34b2fde41f44a773ae0d9fa9a
 +    private static final android.util.LruCache<String,Long> checked=new android.util.LruCache<>(64);
 +    private static final java.util.HashMap<String,ArrayList<Result>> waiting=new java.util.HashMap<>();
 +    private static String key(int account,long id,boolean own){
-+        return account+":"+id+":"+own;
++        return UserConfig.getInstance(account).getClientUserId()+":"+id+":"+own;
 +    }
 +    private static void forget(long id){
 +        String token=":"+id+":";
@@ -27794,11 +27825,15 @@ index 0000000000000000000000000000000000000000..df9180d34b2fde41f44a773ae0d9fa9a
 +        });
 +    }
 +    static void load(Activity a,int account,long id,boolean own,Result done,boolean keepOnError){
++        own=own && UserConfig.getInstance(account).getClientUserId()==id;
 +        String k=key(account,id,own);
 +        Bitmap cached=papers.get(k);
 +        Long last=checked.get(k);
 +        if(cached!=null && done!=null)done.accept(cached);
-+        if(cached!=null && last!=null && android.os.SystemClock.elapsedRealtime()-last<55000)return;
++        if(last!=null && android.os.SystemClock.elapsedRealtime()-last<(cached==null?8000:20000)){
++            if(cached==null && done!=null && !keepOnError)done.accept(null);
++            return;
++        }
 +        ArrayList<Result> running=waiting.get(k);
 +        if(running!=null){
 +            if(done!=null)running.add(done);
@@ -27807,10 +27842,24 @@ index 0000000000000000000000000000000000000000..df9180d34b2fde41f44a773ae0d9fa9a
 +        ArrayList<Result> listeners=new ArrayList<>();
 +        if(done!=null)listeners.add(done);
 +        waiting.put(k,listeners);
-+        boolean local=own || prefs(a).getBoolean("shared"+id,false);
++        long viewer=UserConfig.getInstance(account).getClientUserId();
++        // An observer can only see artwork from a Telegram channel message.
++        // Neither a local draft nor its timestamps/reset flags participate here.
++        if(!own){
++            new CardPost(account,(image,reset,date,post)->{
++                if(waiting.get(k)!=listeners)return;
++                waiting.remove(k);
++                if(viewer!=UserConfig.getInstance(account).getClientUserId())return;
++                if(reset)papers.remove(k);
++                if(image!=null)papers.put(k,image);
++                if(image!=null || reset || cached==null)checked.put(k,android.os.SystemClock.elapsedRealtime());
++                if(reset || image!=null || (cached==null && !keepOnError))deliver(listeners,image);
++            }).fetch(id);
++            return;
++        }
 +        int savedAt=prefs(a).getInt("savedAt"+id,0);
 +        int resetAt=prefs(a).getInt("resetAt"+id,0);
-+        boolean useLocal=local && (resetAt==0 || savedAt>resetAt);
++        boolean useLocal=resetAt==0 || savedAt>resetAt;
 +        int startPost=prefs(a).getInt("channelPost"+id,0);
 +        boolean useDisk=useLocal || preferChannel(a,id);
 +        boolean privateEdit=prefs(a).getBoolean("deviceOnly"+id,false) && prefs(a).contains("edit"+id);
@@ -27842,12 +27891,12 @@ index 0000000000000000000000000000000000000000..df9180d34b2fde41f44a773ae0d9fa9a
 +                    else loadStoredAfterRefresh(a,id,listeners);
 +                    return;
 +                }
-+                if(!privateEdit && (b!=null || reset) && CardPost.newer(date,post,savedAt,last)){
++                if(!privateEdit && (b!=null || reset) && CardPost.newer(date,post,savedAt,last)
++                        && !(date==savedAt && post==last && prefs(a).getInt("channelDate"+id,0)==0)){
 +                    waiting.remove(k);
 +                    if(post>last){
-+                        String token=":"+id+":";
-+                        for(String other:papers.snapshot().keySet())if(other.contains(token))papers.remove(other);
-+                        for(String other:checked.snapshot().keySet())if(other.contains(token))checked.remove(other);
++                        papers.remove(k);
++                        checked.remove(k);
 +                    }
 +                    android.content.SharedPreferences.Editor change=prefs(a).edit()
 +                            .putInt("channelPost"+id,post).putInt("channelDate"+id,date);
@@ -28035,7 +28084,7 @@ index 0000000000000000000000000000000000000000..df9180d34b2fde41f44a773ae0d9fa9a
 +        board=new Board();panel.addView(board,-1,-2);
 +        Bitmap warm=papers.get(key(f.getCurrentAccount(),id,true));
 +        boolean standard=prefs(a).getInt("resetAt"+id,0)>0 ||
-+                (prefs(a).contains("edit"+id) && !prefs(a).getBoolean("shared"+id,false));
++                (prefs(a).contains("edit"+id) && !prefs(a).getBoolean("hasLayers"+id,prefs(a).getBoolean("shared"+id,false)));
 +        replace(warm!=null ? warm : (standard ? null : theme(0)));
 +        int token=generation;
 +        IO.execute(()->{
@@ -28117,11 +28166,16 @@ index 0000000000000000000000000000000000000000..df9180d34b2fde41f44a773ae0d9fa9a
 +        panel.removeView(titleView);
 +        ((TextView)titleView).setTextSize(18);
 +        top.addView(titleView,new LinearLayout.LayoutParams(0,-2,1));
-+        TextView sharing=button(top,"⋮",this::sharingOptions);
-+        sharing.setContentDescription(t("Видимість картки","Видимость карты","Card visibility"));
-+        sharing.setTextSize(21);
 +        button(top,t("Зберегти","Сохранить","Save"),this::save).setBackground(pill(0xff345edc,18));
 +        layout.addView(top,-1,-2);
++        TextView info=new TextView(a);
++        info.setTextSize(12);
++        info.setTextColor(0xffb7c8e4);
++        info.setPadding(dp(16),0,dp(16),dp(9));
++        info.setText(t("Бот публікує фон і Telegram ID у відкритому каналі @"+CardPost.CHANNEL+" і спробує прибрати запит із чату. Старі дописи залишаться.",
++                "Бот публикует фон и Telegram ID в открытом канале @"+CardPost.CHANNEL+" и попробует убрать запрос из чата. Старые записи останутся.",
++                "The bot posts your background and Telegram ID publicly in @"+CardPost.CHANNEL+" and tries to remove the request from chat. Old posts remain."));
++        layout.addView(info,-1,-2);
 +        dialog.setOnDismissListener(d -> {
 +            generation++;
 +            baseInk=null; background=null;
@@ -28237,71 +28291,39 @@ index 0000000000000000000000000000000000000000..df9180d34b2fde41f44a773ae0d9fa9a
 +        if(baseInk!=null)c.drawBitmap(baseInk,0,0,null);
 +        for(int i=0;i<paths.size();i++)c.drawPath(paths.get(i),pens.get(i));
 +    }
-+    private void setDeviceOnly(boolean value){
-+        android.content.SharedPreferences.Editor editor=prefs(a).edit().putBoolean("deviceOnly"+id,value);
-+        for(String k:prefs(a).getAll().keySet())if(k.startsWith("public-v1:"+id+":"))editor.remove(k);
-+        editor.apply();
-+    }
-+    private void sharingOptions(){
-+        boolean local=prefs(a).getBoolean("deviceOnly"+id,false);
-+        new ModPanel(a,t("Видимість картки","Видимость карты","Card visibility"),
-+                org.telegram.ui.ActionBar.Theme.isCurrentThemeDark())
-+            .note(t("Зміна стосується наступних збережень. Старі дописи залишаться в каналі.",
-+                    "Изменение касается следующих сохранений. Старые посты останутся в канале.",
-+                    "Applies to future saves. Previous posts remain public."))
-+            .action(t("Публічна картка","Публичная карта","Public card"),!local,()->{setDeviceOnly(false);return true;})
-+            .action(t("Лише на пристрої","Только на устройстве","Device only"),local,()->{setDeviceOnly(true);return true;})
-+            .cancelButton().show();
-+    }
-+    private void localOnly(){
-+        notice(t("Збережено на пристрої","Сохранено на устройстве","Saved on device"));
++    private void sendFailed(){
++        notice(t("Не вдалося надіслати боту. Перевірте підключення.",
++                "Не удалось отправить боту. Проверьте подключение.",
++                "Could not send to the bot. Check your connection."));
 +    }
 +    private void sync(Bitmap art,int account,long edit){
-+        if(prefs(a).getBoolean("deviceOnly"+id,false))return;
 +        CardPost.destination(account,target->{
 +            if(!currentEdit(account,edit))return;
-+            if(target==null){localOnly();return;}
-+            String consent=target.consentKey(id);
-+            if(prefs(a).getBoolean(consent,false)){
-+                publish(art,account,target,edit);return;
++            if(target==null){
++                notice(t("Не знайдено бота каналу. Перевірте /connect.",
++                    "Бот канала не найден. Проверьте /connect.",
++                    "Channel bot not found. Check /connect."));
++                return;
 +            }
-+            if(a.isFinishing() || a.isDestroyed())return;
-+            String via=target.bot==null?"":"@"+target.bot.username+" → ";
-+            new ModPanel(a,t("Публічна картка","Публичная карта","Public card"),
-+                    org.telegram.ui.ActionBar.Theme.isCurrentThemeDark())
-+                .note(via+"@"+CardPost.CHANNEL)
-+                .note(t("Зараз і надалі «Зберегти» публікуватиме фон і Telegram ID. Дописи загальнодоступні. Скидання не видаляє старих фото.",
-+                        "Сейчас и в дальнейшем «Сохранить» публикует фон и Telegram ID. Посты общедоступны. Сброс не удаляет старые фото.",
-+                        "Save will publish your artwork and Telegram ID publicly now and on future saves. Reset does not delete old photos.")
-+                    +(target.bot==null?"":"\n\n"+t("Після публікації бот спробує видалити файл або команду з вашого діалогу. Чат можна видалити вручну.",
-+                        "После публикации бот попробует удалить файл или команду из вашего диалога. Чат можно удалить вручную.",
-+                        "After posting, the bot will try to remove the file or command from your conversation. You can delete the chat manually.")))
-+                .action(t("Дозволити","Разрешить","Allow"),true,()->{
-+                    if(currentEdit(account,edit)){
-+                        prefs(a).edit().putBoolean(consent,true).apply();
-+                        publish(art,account,target,edit);
-+                    }
-+                    return true;
-+                })
-+                .action(t("Лише на пристрої","Только на устройстве","Device only"),false,()->{setDeviceOnly(true);return true;}).show();
++            publish(art,account,target,edit);
 +        });
 +    }
 +    private boolean currentEdit(int account,long edit){
-+        return !prefs(a).getBoolean("deviceOnly"+id,false) && UserConfig.getInstance(account).getClientUserId()==id && prefs(a).getLong("edit"+id,0)==edit;
++        return UserConfig.getInstance(account).getClientUserId()==id && prefs(a).getLong("edit"+id,0)==edit;
 +    }
 +    private void publish(Bitmap art,int account,CardPost.Target target,long edit){
 +        if(!currentEdit(account,edit))return;
-+        if(art!=null){IO.execute(()->sendToChannel(art,target,account,edit));return;}
++        if(art!=null){IO.execute(()->sendToBot(art,target,account,edit));return;}
 +        TLRPC.TL_messages_sendMessage req=new TLRPC.TL_messages_sendMessage();
-+        req.peer=target.bot==null?MessagesController.getInputPeer(target.channel):MessagesController.getInputPeer(target.bot);
-+        req.message=target.bot==null?"#"+CardPost.key(id)+" reset":"/skgram_reset_v1 cleanup";
++        req.peer=MessagesController.getInputPeer(target.bot);
++        req.message="/skgram_reset_v1 cleanup";
 +        req.random_id=org.telegram.messenger.Utilities.random.nextLong();
 +        req.silent=true;
 +        ConnectionsManager.getInstance(account).sendRequest(req,(response,error)->{
-+            if(error!=null || response==null)localOnly();
++            if(error!=null || response==null)sendFailed();
 +        });
 +    }
-+    private void sendToChannel(Bitmap art,CardPost.Target target,int account,long edit){
++    private void sendToBot(Bitmap art,CardPost.Target target,int account,long edit){
 +        File temp=null;
 +        try{
 +            temp=File.createTempFile("sk-card-", ".png",a.getCacheDir());
@@ -28312,11 +28334,11 @@ index 0000000000000000000000000000000000000000..df9180d34b2fde41f44a773ae0d9fa9a
 +            a.runOnUiThread(()->{
 +                boolean queued=false;
 +                try{queued=currentEdit(account,edit) && CardPost.enqueue(account,id,target,png);}catch(RuntimeException ignored){}
-+                if(!queued){png.delete();if(currentEdit(account,edit))localOnly();}
++                if(!queued){png.delete();if(currentEdit(account,edit))sendFailed();}
 +            });
-+        }catch(IOException e){
++        }catch(IOException | RuntimeException e){
 +            if(temp!=null)temp.delete();
-+            notice(t("Збережено лише локально","Сохранено только локально","Saved locally only"));
++            if(currentEdit(account,edit))sendFailed();
 +        }
 +    }
 +    private void save(){
@@ -28325,19 +28347,19 @@ index 0000000000000000000000000000000000000000..df9180d34b2fde41f44a773ae0d9fa9a
 +        if(id<=0 || UserConfig.getInstance(account).getClientUserId()!=id){error();return;}
 +        generation++;
 +        Bitmap layers=original?null:layered();
-+        Bitmap b=flatten(layers);
 +        busy=true;dialog.setCancelable(false);
 +        IO.execute(()->{
 +            AtomicFile dest=file(a,id);
 +            FileOutputStream stream=null;
 +            try{
++                Bitmap b=flatten(layers);
 +                if(b==null){dest.delete();if(dest.getBaseFile().exists())throw new IOException();}
 +                else{
 +                    stream=dest.startWrite();
 +                    if(!layers.compress(Bitmap.CompressFormat.PNG,100,stream))throw new IOException();
 +                    dest.finishWrite(stream);
 +                }
-+                android.content.SharedPreferences.Editor options=prefs(a).edit().putBoolean("shared"+id,b!=null);
++                android.content.SharedPreferences.Editor options=prefs(a).edit().remove("deviceOnly"+id).remove("shared"+id).putBoolean("hasLayers"+id,b!=null);
 +                long edit=org.telegram.messenger.Utilities.random.nextLong();
 +                options.putLong("edit"+id,edit);
 +                options.remove("resetAt"+id).remove("channelDate"+id);
