@@ -82,6 +82,6 @@ export default async function (m) {
       // The publication succeeded. Keep the reminder even if deletion was unavailable.
     }
   }
-  return reply(t('Будь ласка, видаліть цей чат із ботом.',
-    'Пожалуйста, удалите этот чат с ботом.', 'Please delete this chat with the bot.'));
+  return reply(t('Можете видалити цей чат. Не блокуйте бота, щоб і надалі оновлювати картку.',
+    'Можете удалить этот чат. Не блокируйте бота, чтобы и дальше обновлять карту.', 'You can delete this chat. Please keep the bot unblocked so you can update your card again.'));
 }

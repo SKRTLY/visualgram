@@ -21905,10 +21905,10 @@ index 0000000000000000000000000000000000000000..919d2590b23acc1ca95ee4b4696b8387
 +}
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ModSettingsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/ModSettingsActivity.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..58c78f2ed6008ba7fa7a27c7c131df893de4b29b
+index 0000000000000000000000000000000000000000..fa7014f500df840f37696c4625a996c14b197072
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/ModSettingsActivity.java
-@@ -0,0 +1,853 @@
+@@ -0,0 +1,923 @@
 +package org.telegram.ui;
 +
 +import static org.telegram.messenger.AndroidUtilities.dp;
@@ -21927,6 +21927,8 @@ index 0000000000000000000000000000000000000000..58c78f2ed6008ba7fa7a27c7c131df89
 +import android.net.Uri;
 +import android.os.Bundle;
 +import android.view.Gravity;
++import android.view.MotionEvent;
++import android.view.ViewConfiguration;
 +import android.view.View;
 +import android.view.ViewGroup;
 +import android.widget.FrameLayout;
@@ -21996,18 +21998,83 @@ index 0000000000000000000000000000000000000000..58c78f2ed6008ba7fa7a27c7c131df89
 +                android.graphics.drawable.GradientDrawable.Orientation.BL_TR, new int[]{0xff3052b6,0xff5862d8});
 +            bg.setCornerRadius(dp(20));
 +            if(tab==i) v.setBackground(bg);
-+            v.setOnClickListener(x->{
-+                if(tab==index)return;
-+                tab=index;
-+                rebuild();
-+                ((ScrollView)root.getParent()).scrollTo(0,0);
-+                root.setAlpha(.65f);
-+                root.animate().alpha(1).setDuration(150).start();
-+            });
++            v.setOnClickListener(x -> selectSection(index));
 +            tabs.addView(v,-2,-2);
 +        }
 +    }
 +
++
++    private final int[] sectionScroll = new int[4];
++    private int sectionChange;
++    private void selectSection(int index) {
++        if (index < 0 || index >= tabs.getChildCount() || index == tab) return;
++        ScrollView page = (ScrollView) root.getParent();
++        sectionScroll[tab] = page.getScrollY();
++        int direction = index > tab ? 1 : -1;
++        int change = ++sectionChange;
++        tab = index;
++        root.animate().cancel();
++        rebuild();
++        page.post(() -> {
++            if (change != sectionChange || page != root.getParent()) return;
++            page.scrollTo(0, sectionScroll[index]);
++            View selected = tabs.getChildAt(index);
++            android.widget.HorizontalScrollView bar = (android.widget.HorizontalScrollView) tabs.getParent();
++            bar.smoothScrollTo(selected.getLeft() + (selected.getWidth() - bar.getWidth()) / 2, 0);
++        });
++        root.setTranslationX(dp(36) * direction);
++        root.setAlpha(.55f);
++        root.animate().translationX(0).alpha(1f).setDuration(185).start();
++    }
++
++    private final class SectionScroll extends ScrollView {
++        private final int slop;
++        private float x0, y0;
++        private boolean candidate, dragging;
++        SectionScroll(Context c) {
++            super(c);
++            slop = ViewConfiguration.get(c).getScaledTouchSlop();
++        }
++        @Override public boolean dispatchTouchEvent(MotionEvent e) {
++            int action = e.getActionMasked();
++            if (action == MotionEvent.ACTION_DOWN) {
++                x0 = e.getX();
++                y0 = e.getY();
++                candidate = x0 > dp(24) && x0 < getWidth() - dp(24);
++                dragging = false;
++            }
++            if (action == MotionEvent.ACTION_POINTER_DOWN || action == MotionEvent.ACTION_CANCEL) candidate = false;
++            float dx = e.getX() - x0, dy = e.getY() - y0;
++            if (candidate && !dragging && action == MotionEvent.ACTION_MOVE &&
++                    Math.max(Math.abs(dx), Math.abs(dy)) > slop) {
++                candidate = Math.abs(dx) > Math.abs(dy) * 1.45f;
++                if (candidate) {
++                    dragging = true;
++                    getParent().requestDisallowInterceptTouchEvent(true);
++                    MotionEvent cancel = MotionEvent.obtain(e);
++                    cancel.setAction(MotionEvent.ACTION_CANCEL);
++                    super.dispatchTouchEvent(cancel);
++                    cancel.recycle();
++                    root.animate().cancel();
++                    root.setAlpha(1f);
++                }
++            }
++            if (!dragging) return super.dispatchTouchEvent(e);
++            if (action == MotionEvent.ACTION_MOVE && candidate) {
++                root.setTranslationX(Math.max(-dp(48), Math.min(dp(48), dx * .28f)));
++            }
++            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
++                dragging = false;
++                getParent().requestDisallowInterceptTouchEvent(false);
++                int next = tab + (dx < 0 ? 1 : -1);
++                if (candidate && Math.abs(dx) >= Math.max(dp(44), getWidth() * .14f) &&
++                        Math.abs(dx) > Math.abs(dy) && next >= 0 && next < tabs.getChildCount()) {
++                    selectSection(next);
++                } else root.animate().translationX(0).setDuration(135).start();
++            }
++            return true;
++        }
++    }
 +
 +    @Override
 +    public View createView(Context context) {
@@ -22025,7 +22092,7 @@ index 0000000000000000000000000000000000000000..58c78f2ed6008ba7fa7a27c7c131df89
 +            }
 +        });
 +
-+        ScrollView scrollView = new ScrollView(context);
++        ScrollView scrollView = new SectionScroll(context);
 +        scrollView.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray));
 +        root = new LinearLayout(context);
 +        root.setOrientation(LinearLayout.VERTICAL);
@@ -22214,6 +22281,9 @@ index 0000000000000000000000000000000000000000..58c78f2ed6008ba7fa7a27c7c131df89
 +        }
 +            return;
 +        }
++        addRow(t("Зв’язок із розробником", "Связь с разработчиком", "Contact developer"),
++                "@skrtly", true, v -> org.telegram.messenger.MessagesController.getInstance(currentAccount)
++                        .openByUserName("skrtly", ModSettingsActivity.this, 1));
 +        addHeader(t("На цьому пристрої","На этом устройстве","On this device"));
 +        addToggle(t("Маскувати мій номер","Маскировать мой номер","Mask my phone number"),
 +                ModSettings.isHidePhone(), () -> ModSettings.setHidePhone(!ModSettings.isHidePhone()));
@@ -27777,10 +27847,10 @@ index 0000000000000000000000000000000000000000..c8dea32b876e05a9d0893e1552530c14
 +}
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardStudio.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardStudio.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..88ecbc4cdd7412052fd03861c0e86780f3dcc61d
+index 0000000000000000000000000000000000000000..9c5e2f9be558530df0160372284a6b88a6c421e4
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardStudio.java
-@@ -0,0 +1,812 @@
+@@ -0,0 +1,817 @@
 +package org.telegram.ui.Wallet;
 +
 +import android.app.Activity;
@@ -28264,16 +28334,21 @@ index 0000000000000000000000000000000000000000..88ecbc4cdd7412052fd03861c0e86780
 +        panel.removeView(titleView);
 +        ((TextView)titleView).setTextSize(18);
 +        top.addView(titleView,new LinearLayout.LayoutParams(0,-2,1));
-+        button(top,t("Зберегти","Сохранить","Save"),this::save).setBackground(pill(0xff345edc,18));
++        TextView details=button(top,"ⓘ",()->new ModPanel(a,t("Публікація","Публикация","Publication"),true)
++                .note(t("Бот публікує фон і Telegram ID у відкритому каналі @",
++                        "Бот публикует фон и Telegram ID в открытом канале @",
++                        "The bot publishes the background and Telegram ID in the public channel @")+CardPost.CHANNEL)
++                .note(t("Після публікації бот спробує видалити запит із чату. Попередні дописи залишаться.",
++                        "После публикации бот попробует удалить запрос из чата. Старые записи останутся.",
++                        "After posting, the bot tries to remove the request from chat. Earlier posts remain public."))
++                .action(t("Зрозуміло","Понятно","Got it"),true,()->true).show());
++        details.setContentDescription(t("Як працює публікація","Как работает публикация","How publishing works"));
++        details.setTextSize(18);
++        TextView publish=button(top,t("Опублікувати\nфон та ID","Опубликовать\nфон и ID","Publish\nart and ID"),this::save);
++        publish.setBackground(pill(0xff345edc,18));
++        publish.setTextSize(13);
++        publish.setPadding(dp(10),dp(4),dp(10),dp(4));
 +        layout.addView(top,-1,-2);
-+        TextView info=new TextView(a);
-+        info.setTextSize(12);
-+        info.setTextColor(0xffb7c8e4);
-+        info.setPadding(dp(16),0,dp(16),dp(9));
-+        info.setText(t("Бот публікує фон і Telegram ID у відкритому каналі @"+CardPost.CHANNEL+" і спробує прибрати запит із чату. Старі дописи залишаться.",
-+                "Бот публикует фон и Telegram ID в открытом канале @"+CardPost.CHANNEL+" и попробует убрать запрос из чата. Старые записи останутся.",
-+                "The bot posts your background and Telegram ID publicly in @"+CardPost.CHANNEL+" and tries to remove the request from chat. Old posts remain."));
-+        layout.addView(info,-1,-2);
 +        dialog.setOnDismissListener(d -> {
 +            generation++;
 +            baseInk=null; background=null;
@@ -45378,7 +45453,7 @@ index bc4d48b39edea0344b0d2d5595c0dca91e256a87..998b6c148d72cb52b81af22aac59b142
  RELEASE_KEY_ALIAS=androidkey
 diff --git a/tgcloud/handlers/message.js b/tgcloud/handlers/message.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..d659e2b6204a276f3f50bec738c655d626d0e50e
+index 0000000000000000000000000000000000000000..3cfe310348e4a275a95e1547fad280fbaf9161cf
 --- /dev/null
 +++ b/tgcloud/handlers/message.js
 @@ -0,0 +1,87 @@
@@ -45466,6 +45541,6 @@ index 0000000000000000000000000000000000000000..d659e2b6204a276f3f50bec738c655d6
 +      // The publication succeeded. Keep the reminder even if deletion was unavailable.
 +    }
 +  }
-+  return reply(t('Будь ласка, видаліть цей чат із ботом.',
-+    'Пожалуйста, удалите этот чат с ботом.', 'Please delete this chat with the bot.'));
++  return reply(t('Можете видалити цей чат. Не блокуйте бота, щоб і надалі оновлювати картку.',
++    'Можете удалить этот чат. Не блокируйте бота, чтобы и дальше обновлять карту.', 'You can delete this chat. Please keep the bot unblocked so you can update your card again.'));
 +}
