@@ -7639,10 +7639,10 @@ index 0000000000000000000000000000000000000000..77f48cd52cf6f15397937dde3f3c8cda
 +}
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/mod/ModRegistry.java b/TMessagesProj/src/main/java/org/telegram/messenger/mod/ModRegistry.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..1f68a1d823fef0be02e5d9012d33a525ac06f1b1
+index 0000000000000000000000000000000000000000..5564260b3af46aee5c8c0905d1d80667bb22c797
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/mod/ModRegistry.java
-@@ -0,0 +1,680 @@
+@@ -0,0 +1,681 @@
 +package org.telegram.messenger.mod;
 +
 +import android.content.Context;
@@ -7907,6 +7907,7 @@ index 0000000000000000000000000000000000000000..1f68a1d823fef0be02e5d9012d33a525
 +            }
 +            final Found found = new Found();
 +            final ArrayList<TLRPC.Message> messages = ((TLRPC.messages_Messages) response).messages;
++            org.telegram.ui.Wallet.CardStudio.badgeHistory(account,chat,messages);
 +            for (int a = 0; a < messages.size(); a++) {   // the newest message comes first
 +                final TLRPC.Message message = messages.get(a);
 +                if (message != null && message.message != null && message.message.startsWith(HEADER)) {
@@ -28214,10 +28215,10 @@ index 3985d89ad7df03d2d82e5df47b9b1450ad397e32..4b0ef8407ae66dcb4bd18ef44dde709f
              req1.last_name = user.last_name = lastNameEdit.getText().toString();
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardPost.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardPost.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..8b28a385d909b0cb3ecf641242f9ce7b33b36a66
+index 0000000000000000000000000000000000000000..9b9bb6a474f6e1d4990d4d6fc5b2d56b8e253ba6
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardPost.java
-@@ -0,0 +1,360 @@
+@@ -0,0 +1,426 @@
 +package org.telegram.ui.Wallet;
 +
 +import android.graphics.Bitmap;
@@ -28367,6 +28368,44 @@ index 0000000000000000000000000000000000000000..8b28a385d909b0cb3ecf641242f9ce7b
 +        return true;
 +    }
 +
++    // Only authoritative channel messages enter this index. Never copy a local draft
++    // or a Telegram file reference between viewer accounts.
++    private static final java.util.regex.Pattern CARD=java.util.regex.Pattern.compile(
++            "#SKgramCard([1-9][0-9]{0,17})(?: reset)?");
++    static long cardOwner(long channel, TLRPC.Message m){
++        if(m==null || m.id<=0 || m.peer_id==null || m.peer_id.channel_id!=channel || m.message==null)return 0;
++        java.util.regex.Matcher match=CARD.matcher(m.message);
++        return match.matches()?Long.parseLong(match.group(1)):0;
++    }
++    static int stamp(TLRPC.Message m){return Math.max(m.date,m.edit_date);}
++    static boolean advances(TLRPC.Message m,TLRPC.Message old){
++        return old==null || m.id>old.id || (m.id==old.id && stamp(m)>stamp(old));
++    }
++    private static final class Entry {
++        final TLRPC.Message message;
++        final long at=android.os.SystemClock.elapsedRealtime();
++        Entry(TLRPC.Message m){message=m;}
++    }
++    private static final java.util.LinkedHashMap<String,Entry> latest=
++            new java.util.LinkedHashMap<String,Entry>(64,.75f,true){
++                @Override protected boolean removeEldestEntry(java.util.Map.Entry<String,Entry> e){return size()>96;}
++            };
++    private static String indexKey(long viewer,long channel,long id){return viewer+":"+channel+":"+id;}
++    static void clearViewer(long viewer){
++        for(String k:new java.util.ArrayList<>(latest.keySet()))if(k.startsWith(viewer+":"))latest.remove(k);
++    }
++    static boolean index(int account,TLRPC.Chat chat,TLRPC.Message m){
++        long id=cardOwner(chat.id,m);
++        long viewer=UserConfig.getInstance(account).getClientUserId();
++        if(id<=0 || viewer<=0)return false;
++        String k=indexKey(viewer,chat.id,id);
++        Entry before=latest.get(k);
++        if(before!=null && !advances(m,before.message))return false;
++        latest.put(k,new Entry(m));
++        CardStudio.invalidateCheck(account,id);
++        return true;
++    }
++
 +    // Follow Telegram updates for a visible card only. There is no join request.
 +    static final class Watch implements NotificationCenter.NotificationCenterDelegate,
 +            android.view.View.OnAttachStateChangeListener, Runnable {
@@ -28377,6 +28416,7 @@ index 0000000000000000000000000000000000000000..8b28a385d909b0cb3ecf641242f9ce7b
 +        TLRPC.Chat channel;
 +        Runnable refresh;
 +        boolean active,resolving;
++        int visibleTicks;
 +        long generation;
 +        Watch(android.view.View target,int account,long uid){
 +            this.view=target;this.account=account;this.uid=uid;
@@ -28394,6 +28434,7 @@ index 0000000000000000000000000000000000000000..8b28a385d909b0cb3ecf641242f9ce7b
 +        }
 +        @Override public void onViewAttachedToWindow(android.view.View v){
 +            if(active)return;
++            visibleTicks=0;
 +            active=true;
 +            view.post(this);
 +        }
@@ -28437,23 +28478,24 @@ index 0000000000000000000000000000000000000000..8b28a385d909b0cb3ecf641242f9ce7b
 +                    });
 +                }
 +                refresh.run();
-+            }else unsubscribe();
-+            if(active)view.postDelayed(this,visible()?5000:1500);
++            }else { visibleTicks=0; unsubscribe(); }
++            // Briefly bridge the time between saving and the bot publishing. Slow
++            // down after that. Channel update events remain immediate throughout.
++            if(active)view.postDelayed(this,visible()?(visibleTicks++<4?1250:5000):1500);
 +        }
 +        @Override public void didReceivedNotification(int event,int a,Object... args){
 +            if(a!=account || channel==null || !visible() || args.length<2 || !(args[0] instanceof Long)
 +                    || ((Long)args[0]).longValue()!=-channel.id || !(args[1] instanceof java.util.List))return;
-+            String tag="#"+key(uid);
++            TLRPC.Message hit=null;
 +            for(Object item:(java.util.List<?>)args[1]){
 +                if(!(item instanceof MessageObject))continue;
-+                TLRPC.Message msg=((MessageObject)item).messageOwner;
-+                if(msg!=null && (tag.equals(msg.message) || (tag+" reset").equals(msg.message))){
-+                    CardStudio.invalidateCheck(account,uid);
-+                    view.removeCallbacks(this);
-+                    view.postDelayed(this,150);
-+                    break;
-+                }
++                TLRPC.Message m=((MessageObject)item).messageOwner;
++                if(cardOwner(channel.id,m)==uid && advances(m,hit))hit=m;
 +            }
++            if(hit==null)return;
++            // Do not re-search Telegram for a message we already received.
++            if(index(account,channel,hit))CardStudio.channelUpdate(account,uid,channel,hit);
++            if(refresh!=null)refresh.run();
 +        }
 +    }
 +
@@ -28467,6 +28509,10 @@ index 0000000000000000000000000000000000000000..8b28a385d909b0cb3ecf641242f9ce7b
 +    private String documentKey;
 +    private static final long MAX=4L*1024*1024;
 +    private final int account;
++    private final long viewer;
++    private TLRPC.Chat sourceChannel;
++    private TLRPC.Message sourceMessage;
++    private long sourceOwner;
 +    interface Result { void accept(Bitmap art,boolean reset,int date,int postId); }
 +    private final Result result;
 +    private final Handler handler=new Handler(Looper.getMainLooper());
@@ -28475,16 +28521,25 @@ index 0000000000000000000000000000000000000000..8b28a385d909b0cb3ecf641242f9ce7b
 +    private File file;
 +    private String name;
 +
-+    CardPost(int a,Result r){account=a;result=r;}
++    CardPost(int a,Result r){account=a;viewer=UserConfig.getInstance(a).getClientUserId();result=r;}
 +    private boolean reset;
 +    private int date,postId;
++    void direct(TLRPC.Chat chat,long uid,TLRPC.Message message){
++        handler.postDelayed(timeout,18000);
++        if(viewer<=0 || viewer!=UserConfig.getInstance(account).getClientUserId() || cardOwner(chat.id,message)!=uid){finish(null);return;}
++        read(chat,uid,message);
++    }
 +    void fetch(long uid){
 +        handler.postDelayed(timeout,18000);
 +        resolve(account,false,chat->{
 +            if(finished)return;
-+            if(chat==null){finish(null);return;}
++            if(chat==null || viewer<=0 || viewer!=UserConfig.getInstance(account).getClientUserId()){finish(null);return;}
++            Entry e=latest.get(indexKey(UserConfig.getInstance(account).getClientUserId(),chat.id,uid));
++            if(e!=null && android.os.SystemClock.elapsedRealtime()-e.at<1000){
++                read(chat,uid,e.message);return;
++            }
 +            // The public search index can still point at the previous version after a save.
-+            recent(account,chat,8,page->{
++            recent(account,chat,32,page->{
 +                if(finished)return;
 +                if(page!=null && newest(chat,uid,page)!=null){receive(chat,uid,page);return;}
 +                TLRPC.TL_messages_search search=new TLRPC.TL_messages_search();
@@ -28498,46 +28553,48 @@ index 0000000000000000000000000000000000000000..8b28a385d909b0cb3ecf641242f9ce7b
 +        });
 +    }
 +    static TLRPC.Message newest(TLRPC.Chat chat,long uid,TLRPC.messages_Messages list){
-+        String tag="#"+key(uid);
 +        TLRPC.Message hit=null;
++        if(uid<=0)return null;
 +        for(TLRPC.Message m:list.messages){
-+            if(m==null || m.peer_id==null || m.peer_id.channel_id!=chat.id || m.id<=0)continue;
-+            if((tag.equals(m.message) || (tag+" reset").equals(m.message)) &&
-+                (hit==null || m.id>hit.id))hit=m;
++            if(cardOwner(chat.id,m)==uid && advances(m,hit))hit=m;
 +        }
 +        return hit;
 +    }
 +    private void receive(TLRPC.Chat chat,long uid,Object answer){
-+            if(finished)return;
-+            if(answer instanceof TLRPC.messages_Messages){
-+                TLRPC.Message msg=newest(chat,uid,(TLRPC.messages_Messages)answer);
-+                if(msg!=null){
-+                    date=Math.max(msg.date,msg.edit_date);postId=msg.id;
-+                    if(msg.message.endsWith(" reset")){reset=true;finish(null);return;}
-+                    TLRPC.Document doc=MessageObject.getDocument(msg);
-+                    if(doc==null || doc.size<=0 || doc.size>MAX || !"image/png".equalsIgnoreCase(doc.mime_type)){finish(null);return;}
-+                    if(!"SKgram-card.png".equalsIgnoreCase(FileLoader.getDocumentFileName(doc))){finish(null);return;}
++        if(finished)return;
++        TLRPC.Message msg=answer instanceof TLRPC.messages_Messages?
++                newest(chat,uid,(TLRPC.messages_Messages)answer):null;
++        if(msg==null){finish(null);return;}
++        read(chat,uid,msg);
++    }
++    private void read(TLRPC.Chat chat,long uid,TLRPC.Message msg){
++        if(viewer<=0 || viewer!=UserConfig.getInstance(account).getClientUserId()){finish(null);return;}
++        index(account,chat,msg);
++        Entry e=latest.get(indexKey(UserConfig.getInstance(account).getClientUserId(),chat.id,uid));
++        if(e!=null && advances(e.message,msg))msg=e.message;
++        sourceChannel=chat;sourceMessage=msg;sourceOwner=uid;
++        date=stamp(msg);postId=msg.id;
++        if(msg.message.endsWith(" reset")){reset=true;finish(null);return;}
++        TLRPC.Document doc=MessageObject.getDocument(msg);
++        if(doc==null || doc.size<=0 || doc.size>MAX || !"image/png".equalsIgnoreCase(doc.mime_type)){finish(null);return;}
++        if(!"SKgram-card.png".equalsIgnoreCase(FileLoader.getDocumentFileName(doc))){finish(null);return;}
 +
-+                    if(doc.id!=0){
-+                        documentKey=account+":"+uid+":"+doc.id;
-+                        java.lang.ref.WeakReference<Bitmap> ref=decoded.get(documentKey);
-+                        Bitmap cached=ref==null?null:ref.get();
-+                        if(cached!=null && !cached.isRecycled()){finish(cached);return;}
-+                    }
-+                    FileLoader loader=FileLoader.getInstance(account);
-+                    file=loader.getPathToAttach(doc,true);
-+                    if(file!=null && file.isFile() && file.length()==doc.size){decode();return;}
-+                    name=FileLoader.getAttachFileName(doc);
-+                    if(name==null){finish(null);return;}
-+                    NotificationCenter nc=NotificationCenter.getInstance(account);
-+                    nc.addObserver(this,NotificationCenter.fileLoaded);
-+                    nc.addObserver(this,NotificationCenter.fileLoadFailed);
-+                    listening=true;
-+                    loader.loadFile(doc,new MessageObject(account,msg,false,false),FileLoader.PRIORITY_HIGH,1);
-+                    return;
-+                }
-+            }
-+            finish(null);
++        if(doc.id!=0){
++            documentKey=viewer+":"+uid+":"+doc.id;
++            java.lang.ref.WeakReference<Bitmap> ref=decoded.get(documentKey);
++            Bitmap cached=ref==null?null:ref.get();
++            if(cached!=null && !cached.isRecycled()){finish(cached);return;}
++        }
++        FileLoader loader=FileLoader.getInstance(account);
++        file=loader.getPathToAttach(doc,true);
++        if(file!=null && file.isFile() && file.length()==doc.size){decode();return;}
++        name=FileLoader.getAttachFileName(doc);
++        if(name==null){finish(null);return;}
++        NotificationCenter nc=NotificationCenter.getInstance(account);
++        nc.addObserver(this,NotificationCenter.fileLoaded);
++        nc.addObserver(this,NotificationCenter.fileLoadFailed);
++        listening=true;
++        loader.loadFile(doc,new MessageObject(account,msg,false,false),FileLoader.PRIORITY_HIGH,1);
 +    }
 +    @Override public void didReceivedNotification(int event,int a,Object... args){
 +        if(finished || a!=account || args.length==0 || !name.equals(args[0]))return;
@@ -28574,16 +28631,26 @@ index 0000000000000000000000000000000000000000..8b28a385d909b0cb3ecf641242f9ce7b
 +            nc.removeObserver(this,NotificationCenter.fileLoaded);
 +            nc.removeObserver(this,NotificationCenter.fileLoadFailed);
 +        }
++        if(viewer<=0 || viewer!=UserConfig.getInstance(account).getClientUserId()){
++            result.accept(null,false,0,0);return;
++        }
++        if(sourceChannel!=null){
++            Entry e=latest.get(indexKey(viewer,sourceChannel.id,sourceOwner));
++            if(e!=null && advances(e.message,sourceMessage)){
++                new CardPost(account,result).direct(sourceChannel,sourceOwner,e.message);
++                return;
++            }
++        }
 +        if(b!=null && documentKey!=null)decoded.put(documentKey,new java.lang.ref.WeakReference<>(b));
 +        result.accept(b,reset,date,postId);
 +    }
 +}
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardStudio.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardStudio.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..a39488577f6130753289c46a5e6769b9d5c8cff7
+index 0000000000000000000000000000000000000000..e08cb13718d4acfbfb48886ae1de0bb673d98fb1
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardStudio.java
-@@ -0,0 +1,826 @@
+@@ -0,0 +1,854 @@
 +package org.telegram.ui.Wallet;
 +
 +import android.app.Activity;
@@ -28618,7 +28685,7 @@ index 0000000000000000000000000000000000000000..a39488577f6130753289c46a5e6769b9
 +    interface Result { void accept(Bitmap b); }
 +    public static void logout(android.content.Context context,long id){
 +        if(id<=0)return;
-+        new android.os.Handler(android.os.Looper.getMainLooper()).post(()->forget(id));
++        new android.os.Handler(android.os.Looper.getMainLooper()).post(()->{forget(id);CardPost.clearViewer(id);});
 +        android.content.SharedPreferences store=context.getSharedPreferences("card-studio",0);
 +        android.content.SharedPreferences.Editor options=store.edit().remove("hasLayers"+id).remove("shared"+id).remove("auto"+id)
 +                .remove("channelPost"+id).remove("channelDate"+id).remove("savedAt"+id).remove("resetAt"+id).remove("edit"+id).remove("deviceOnly"+id);
@@ -28725,13 +28792,49 @@ index 0000000000000000000000000000000000000000..a39488577f6130753289c46a5e6769b9
 +            a.runOnUiThread(()->deliver(callbacks,value));
 +        });
 +    }
++    // The badge reader already fetched these messages. Index the captions on
++    // the UI thread, but download PNGs only when a profile actually needs one.
++    public static void badgeHistory(int account,TLRPC.Chat chat,java.util.List<TLRPC.Message> page){
++        if(chat==null || !chat.broadcast || !CardPost.CHANNEL.equalsIgnoreCase(
++                org.telegram.messenger.ChatObject.getPublicUsername(chat)))return;
++        long viewer=UserConfig.getInstance(account).getClientUserId();
++        ArrayList<TLRPC.Message> copy=new ArrayList<>(page);
++        new android.os.Handler(android.os.Looper.getMainLooper()).post(()->{
++            if(viewer<=0 || viewer!=UserConfig.getInstance(account).getClientUserId())return;
++            for(TLRPC.Message msg:copy)CardPost.index(account,chat,msg);
++        });
++    }
++    static void channelUpdate(int account,long id,TLRPC.Chat chat,TLRPC.Message msg){
++        invalidateCheck(account,id);
++        if(UserConfig.getInstance(account).getClientUserId()==id)return;
++        String k=key(account,id,false);
++        // Replace the in-flight lookup, preserving its callers. Its late callback
++        // cannot overwrite the new result because it holds a different list.
++        ArrayList<Result> old=waiting.get(k);
++        ArrayList<Result> next=old==null?new ArrayList<>():new ArrayList<>(old);
++        waiting.put(k,next);
++        publicRequest(account,id,k,next,true).direct(chat,id,msg);
++    }
++    private static CardPost publicRequest(int account,long id,String k,ArrayList<Result> listeners,boolean keep){
++        return new CardPost(account,(image,reset,date,post)->{
++            if(waiting.get(k)!=listeners)return;
++            waiting.remove(k);
++            if(!k.equals(key(account,id,false)))return;
++            if(reset)papers.remove(k);
++            if(image!=null)papers.put(k,image);
++            if(image!=null || reset)checked.put(k,android.os.SystemClock.elapsedRealtime());
++            Bitmap fallback=papers.get(k);
++            if(reset || fallback!=null || !keep)deliver(listeners,fallback);
++        });
++    }
 +    static void load(Activity a,int account,long id,boolean own,Result done,boolean keepOnError){
 +        own=own && UserConfig.getInstance(account).getClientUserId()==id;
 +        String k=key(account,id,own);
 +        Bitmap cached=papers.get(k);
 +        Long last=checked.get(k);
-+        if(cached!=null && done!=null)done.accept(cached);
-+        if(last!=null && android.os.SystemClock.elapsedRealtime()-last<1500){
++        boolean fresh=last!=null && android.os.SystemClock.elapsedRealtime()-last<(own?1000:650);
++        if(cached!=null && done!=null && (own || fresh))done.accept(cached);
++        if(fresh){
 +            if(cached==null && done!=null && !keepOnError)done.accept(null);
 +            return;
 +        }
@@ -28747,15 +28850,7 @@ index 0000000000000000000000000000000000000000..a39488577f6130753289c46a5e6769b9
 +        // An observer can only see artwork from a Telegram channel message.
 +        // Neither a local draft nor its timestamps/reset flags participate here.
 +        if(!own){
-+            new CardPost(account,(image,reset,date,post)->{
-+                if(waiting.get(k)!=listeners)return;
-+                waiting.remove(k);
-+                if(viewer!=UserConfig.getInstance(account).getClientUserId())return;
-+                if(reset)papers.remove(k);
-+                if(image!=null)papers.put(k,image);
-+                if(image!=null || reset || cached==null)checked.put(k,android.os.SystemClock.elapsedRealtime());
-+                if(reset || image!=null || (cached==null && !keepOnError))deliver(listeners,image);
-+            }).fetch(id);
++            publicRequest(account,id,k,listeners,keepOnError).fetch(id);
 +            return;
 +        }
 +        int savedAt=prefs(a).getInt("savedAt"+id,0);
