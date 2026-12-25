@@ -13679,7 +13679,7 @@ index 64cc01d7fd3b3c4ad82841bcdfaa45ba416179dd..318396234e14c75f8a6503bea1a6474c
          final float hideFactor = 1f - ((1f - actionFactor) * (1f - pollAddOptionVisibility));
  
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatActivityEnterView.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatActivityEnterView.java
-index b0057d603fb9d46a46550fbf8b06214e8b094f3f..19857ede7758eb508b547f6d8ab4797b6e69b532 100644
+index b0057d603fb9d46a46550fbf8b06214e8b094f3f..752c00e1b7b561d867e9a0719093d61c93561e10 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatActivityEnterView.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/ChatActivityEnterView.java
 @@ -8,6 +8,8 @@
@@ -13700,7 +13700,23 @@ index b0057d603fb9d46a46550fbf8b06214e8b094f3f..19857ede7758eb508b547f6d8ab4797b
              updateFieldRight(1);
          }
  
-@@ -10862,6 +10866,10 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -6750,6 +6754,7 @@ public class ChatActivityEnterView extends FrameLayout implements
+                     int[] loc = new int[2];
+                     boolean wasSelected = senderView.avatar.isSelected();
+                     senderView.avatar.getLocationInWindow(loc);
++                    senderView.style(true, Theme.isCurrentThemeDark());
+                     senderView.avatar.setSelected(true, true);
+ 
+                     SimpleAvatarView avatar = new SimpleAvatarView(getContext());
+@@ -6768,6 +6773,7 @@ public class ChatActivityEnterView extends FrameLayout implements
+                         View ch = recyclerView.getChildAt(i);
+                         if (ch instanceof SenderSelectPopup.SenderView && ch != senderView) {
+                             SenderSelectPopup.SenderView childSenderView = (SenderSelectPopup.SenderView) ch;
++                            childSenderView.style(false, Theme.isCurrentThemeDark());
+                             childSenderView.avatar.setSelected(false, true);
+                         }
+                     }
+@@ -10862,6 +10868,10 @@ public class ChatActivityEnterView extends FrameLayout implements
      }
  
      public void onDestroy() {
@@ -13711,7 +13727,7 @@ index b0057d603fb9d46a46550fbf8b06214e8b094f3f..19857ede7758eb508b547f6d8ab4797b
          aiAlwaysCancel(false); // [AI-ALWAYS]
          if (voiceLive != null) { // [VOICE-LIVE]
              voiceLive.onDestroy();
-@@ -11295,7 +11303,7 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -11295,7 +11305,7 @@ public class ChatActivityEnterView extends FrameLayout implements
          } else if (replyingMessageObject != null && replyingMessageObject.messageOwner.reply_markup != null && !TextUtils.isEmpty(replyingMessageObject.messageOwner.reply_markup.placeholder)) {
              messageEditText.setHintText(replyingMessageObject.messageOwner.reply_markup.placeholder, animated);
          } else if (editingMessageObject != null) {
@@ -13720,7 +13736,7 @@ index b0057d603fb9d46a46550fbf8b06214e8b094f3f..19857ede7758eb508b547f6d8ab4797b
          } else if (paidMessagesStarsPrice > 0) {
              messageEditText.setHintText(StarsIntroActivity.replaceStars(LocaleController.formatString(R.string.TypeMessageForStars, LocaleController.formatNumber((int) paidMessagesStarsPrice, ',')), spans));
              if (spans[0] != null) {
-@@ -11311,7 +11319,7 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -11311,7 +11321,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                  if (topic != null && topic.title != null) {
                      messageEditText.setHintText(LocaleController.formatString(R.string.TypeMessageIn, topic.title), animated);
                  } else {
@@ -13729,7 +13745,7 @@ index b0057d603fb9d46a46550fbf8b06214e8b094f3f..19857ede7758eb508b547f6d8ab4797b
                  }
              }
          } else {
-@@ -11331,7 +11339,7 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -11331,7 +11341,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                      messageEditText.setHintText(getString(R.string.SendBotNoThread));
                  } else  if (parentFragment != null && parentFragment.isThreadChat() && !parentFragment.isTopic) {
                      if (parentFragment.isReplyChatComment()) {
@@ -13738,7 +13754,7 @@ index b0057d603fb9d46a46550fbf8b06214e8b094f3f..19857ede7758eb508b547f6d8ab4797b
                      } else {
                          messageEditText.setHintText(getString("Reply", R.string.Reply));
                      }
-@@ -11339,10 +11347,10 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -11339,10 +11349,10 @@ public class ChatActivityEnterView extends FrameLayout implements
                      if (silent) {
                          messageEditText.setHintText(getString("ChannelSilentBroadcast", R.string.ChannelSilentBroadcast), animated);
                      } else {
@@ -13751,7 +13767,7 @@ index b0057d603fb9d46a46550fbf8b06214e8b094f3f..19857ede7758eb508b547f6d8ab4797b
                  }
              }
          }
-@@ -11766,7 +11774,16 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -11766,7 +11776,16 @@ public class ChatActivityEnterView extends FrameLayout implements
          }
      }
  
@@ -13768,7 +13784,7 @@ index b0057d603fb9d46a46550fbf8b06214e8b094f3f..19857ede7758eb508b547f6d8ab4797b
          final boolean allowConfirmFinal = allowConfirm && !animatorEphemeralMessageVisibility.getValue();
  
          final Runnable send = () -> {
-@@ -12427,6 +12444,57 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -12427,6 +12446,57 @@ public class ChatActivityEnterView extends FrameLayout implements
      }
  
      public void checkSendButton(boolean animated) {
@@ -13826,7 +13842,7 @@ index b0057d603fb9d46a46550fbf8b06214e8b094f3f..19857ede7758eb508b547f6d8ab4797b
          if (editingMessageObject != null || recordingAudioVideo) {
              return;
          }
-@@ -12628,7 +12696,7 @@ public class ChatActivityEnterView extends FrameLayout implements
+@@ -12628,7 +12698,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                      }
                  }
              }
@@ -16944,7 +16960,7 @@ index 0af48315f85002efcfa5a6055bf7dee01106c332..a7be2384e8e4a94a2b6d9ba61d3eec62
                      return;
                  }
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/SenderSelectPopup.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/SenderSelectPopup.java
-index a1212aaca0bbf14ecbfddc3ec0edf1c6ee319cb0..e0f6013b6975ef8948bfe413cb8df0de428e8a46 100644
+index a1212aaca0bbf14ecbfddc3ec0edf1c6ee319cb0..76775c93cd592935858230e493317429cf068d43 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/SenderSelectPopup.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/SenderSelectPopup.java
 @@ -114,13 +114,16 @@ public class SenderSelectPopup extends ActionBarPopupWindow {
@@ -16985,7 +17001,7 @@ index a1212aaca0bbf14ecbfddc3ec0edf1c6ee319cb0..e0f6013b6975ef8948bfe413cb8df0de
          headerText.setPadding(dp, AndroidUtilities.dp(12), dp, AndroidUtilities.dp(12));
          recyclerContainer.addView(headerText);
  
-@@ -172,6 +175,13 @@ public class SenderSelectPopup extends ActionBarPopupWindow {
+@@ -172,6 +175,15 @@ public class SenderSelectPopup extends ActionBarPopupWindow {
                  SenderView senderView = (SenderView) holder.itemView;
                  TLRPC.TL_sendAsPeer peerObj = peers.get(position);
                  TLRPC.Peer peer = peerObj.peer;
@@ -16994,12 +17010,35 @@ index a1212aaca0bbf14ecbfddc3ec0edf1c6ee319cb0..e0f6013b6975ef8948bfe413cb8df0de
 +                        (peer.user_id != 0 && peer.user_id == defPeer.user_id) ||
 +                        (peer.chat_id != 0 && peer.chat_id == defPeer.chat_id);
 +                senderView.style(active, night);
++                senderView.avatar.setVisibility(View.INVISIBLE);
++                senderView.title.setEllipsize(TextUtils.TruncateAt.END);
 +                senderView.title.setText("");
 +                senderView.subtitle.setText("");
                  long peerId = 0;
  
                  if (peer.channel_id != 0)  {
-@@ -375,7 +385,7 @@ public class SenderSelectPopup extends ActionBarPopupWindow {
+@@ -200,16 +212,18 @@ public class SenderSelectPopup extends ActionBarPopupWindow {
+                         }
+                         senderView.subtitle.setText(LocaleController.formatPluralString(ChatObject.isChannel(chat) && !chat.megagroup ? "Subscribers" : "Members", chat.participants_count));
+                         senderView.avatar.setAvatar(chat);
++                        senderView.avatar.setVisibility(View.VISIBLE);
+                     }
+-                    senderView.avatar.setSelected(defPeer != null ? defPeer.channel_id == peer.channel_id : position == 0, false);
++                    senderView.avatar.setSelected(active, false);
+                 } else {
+                     TLRPC.User user = messagesController.getUser(peerId);
+                     if (user != null) {
+                         senderView.title.setText(UserObject.getUserName(user));
+                         senderView.subtitle.setText(LocaleController.getString(R.string.VoipGroupPersonalAccount));
+                         senderView.avatar.setAvatar(user);
++                        senderView.avatar.setVisibility(View.VISIBLE);
+                     }
+-                    senderView.avatar.setSelected(defPeer != null ? defPeer.user_id == peer.user_id : position == 0, false);
++                    senderView.avatar.setSelected(active, false);
+                 }
+             }
+ 
+@@ -375,7 +389,7 @@ public class SenderSelectPopup extends ActionBarPopupWindow {
  
          List<TLRPC.TL_sendAsPeer> peers = sendAsPeers.peers;
          if (defPeer != null) {
@@ -17008,7 +17047,7 @@ index a1212aaca0bbf14ecbfddc3ec0edf1c6ee319cb0..e0f6013b6975ef8948bfe413cb8df0de
              int totalRecyclerHeight = peers.size() * itemHeight;
              for (int i = 0; i < peers.size(); i++) {
                  TLRPC.Peer p = peers.get(i).peer;
-@@ -386,7 +396,7 @@ public class SenderSelectPopup extends ActionBarPopupWindow {
+@@ -386,7 +400,7 @@ public class SenderSelectPopup extends ActionBarPopupWindow {
                          off = recyclerView.getMeasuredHeight() % itemHeight;
                      }
  
@@ -17017,11 +17056,15 @@ index a1212aaca0bbf14ecbfddc3ec0edf1c6ee319cb0..e0f6013b6975ef8948bfe413cb8df0de
                      if (recyclerView.computeVerticalScrollOffset() > 0) {
                          headerShadow.animate().cancel();
                          headerShadow.animate().alpha(1).setDuration(SHADOW_DURATION).start();
-@@ -514,6 +524,19 @@ public class SenderSelectPopup extends ActionBarPopupWindow {
+@@ -514,6 +528,23 @@ public class SenderSelectPopup extends ActionBarPopupWindow {
          public final TextView title;
          public final TextView subtitle;
  
-+        private void style(boolean active, boolean night) {
++        private boolean styled, darkStyle;
++        void style(boolean active, boolean night) {
++            if (styled && isSelected() == active && darkStyle == night) return;
++            styled=true;
++            darkStyle=night;
 +            setSelected(active);
 +            android.graphics.drawable.GradientDrawable tile = new android.graphics.drawable.GradientDrawable();
 +            tile.setCornerRadius(AndroidUtilities.dp(15));
@@ -17037,7 +17080,7 @@ index a1212aaca0bbf14ecbfddc3ec0edf1c6ee319cb0..e0f6013b6975ef8948bfe413cb8df0de
          public SenderView(Context context, Theme.ResourcesProvider resourcesProvider) {
              super(context);
              setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-@@ -521,7 +544,7 @@ public class SenderSelectPopup extends ActionBarPopupWindow {
+@@ -521,7 +552,7 @@ public class SenderSelectPopup extends ActionBarPopupWindow {
              setGravity(Gravity.CENTER_VERTICAL);
  
              int padding = AndroidUtilities.dp(14);
@@ -17046,7 +17089,7 @@ index a1212aaca0bbf14ecbfddc3ec0edf1c6ee319cb0..e0f6013b6975ef8948bfe413cb8df0de
  
              avatar = new SimpleAvatarView(context);
              addView(avatar, LayoutHelper.createFrame(AVATAR_SIZE_DP, AVATAR_SIZE_DP));
-@@ -531,15 +554,16 @@ public class SenderSelectPopup extends ActionBarPopupWindow {
+@@ -531,15 +562,16 @@ public class SenderSelectPopup extends ActionBarPopupWindow {
              addView(textRow, LayoutHelper.createLinear(0, LayoutHelper.MATCH_PARENT, 1f, 12, 0, 0, 0));
  
              title = new TextView(context);
@@ -28367,10 +28410,10 @@ index 3985d89ad7df03d2d82e5df47b9b1450ad397e32..4b0ef8407ae66dcb4bd18ef44dde709f
              req1.last_name = user.last_name = lastNameEdit.getText().toString();
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardPost.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardPost.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..49f73306d9e4c1fc63786a43236db54adc46da3f
+index 0000000000000000000000000000000000000000..eb067718d2b72df31d0de405556085e0ff99de84
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardPost.java
-@@ -0,0 +1,446 @@
+@@ -0,0 +1,486 @@
 +package org.telegram.ui.Wallet;
 +
 +import android.graphics.Bitmap;
@@ -28453,13 +28496,33 @@ index 0000000000000000000000000000000000000000..49f73306d9e4c1fc63786a43236db54a
 +    private static void recent(int account,TLRPC.Chat chat,Page done){
 +        recent(account,chat,32,done);
 +    }
++    // A visible card and the foreground timer can request the same history.
++    // Share only outstanding requests from the same Telegram session.
++    private static final java.util.Map<String,java.util.ArrayList<Page>> pendingPages=new java.util.HashMap<>();
 +    private static void recent(int account,TLRPC.Chat chat,int limit,Page done){
++        long viewer=UserConfig.getInstance(account).getClientUserId();
++        String token=account+":"+viewer+":"+chat.id+":"+limit;
++        java.util.ArrayList<Page> pending=pendingPages.get(token);
++        if(pending!=null){pending.add(done);return;}
++        java.util.ArrayList<Page> callbacks=new java.util.ArrayList<>();
++        callbacks.add(done);
++        pendingPages.put(token,callbacks);
++        Handler ui=new Handler(Looper.getMainLooper());
++        Page complete=page->{
++            if(pendingPages.get(token)!=callbacks)return;
++            pendingPages.remove(token);
++            for(Page callback:callbacks)
++                callback.accept(viewer==UserConfig.getInstance(account).getClientUserId()?page:null);
++        };
++        Runnable timeout=()->complete.accept(null);
++        ui.postDelayed(timeout,12000);
 +        TLRPC.TL_messages_getHistory req=new TLRPC.TL_messages_getHistory();
 +        req.peer=MessagesController.getInputPeer(chat);
 +        req.limit=limit;
-+        ConnectionsManager.getInstance(account).sendRequest(req,(page,error)->
-+            new Handler(Looper.getMainLooper()).post(()->done.accept(
-+                page instanceof TLRPC.messages_Messages?(TLRPC.messages_Messages)page:null)));
++        ConnectionsManager.getInstance(account).sendRequest(req,(page,error)->ui.post(()->{
++            ui.removeCallbacks(timeout);
++            complete.accept(page instanceof TLRPC.messages_Messages?(TLRPC.messages_Messages)page:null);
++        }));
 +    }
 +    static void destination(int account,Destination done){
 +        Handler ui=new Handler(Looper.getMainLooper());
@@ -28543,13 +28606,11 @@ index 0000000000000000000000000000000000000000..49f73306d9e4c1fc63786a43236db54a
 +            });
 +        });
 +    }
-+    private static final class Entry {
-+        final TLRPC.Message message;
-+        Entry(TLRPC.Message m){message=m;}
-+    }
-+    private static final java.util.LinkedHashMap<String,Entry> latest=
-+            new java.util.LinkedHashMap<String,Entry>(64,.75f,true){
-+                @Override protected boolean removeEldestEntry(java.util.Map.Entry<String,Entry> e){return size()>96;}
++    private static final java.util.LinkedHashMap<String,TLRPC.Message> latest=
++            new java.util.LinkedHashMap<String,TLRPC.Message>(64,.75f,true){
++                @Override protected boolean removeEldestEntry(java.util.Map.Entry<String,TLRPC.Message> eldest){
++                    return size()>96;
++                }
 +            };
 +    private static String indexKey(long viewer,long channel,long id){return viewer+":"+channel+":"+id;}
 +    static void clearViewer(long viewer){
@@ -28560,11 +28621,28 @@ index 0000000000000000000000000000000000000000..49f73306d9e4c1fc63786a43236db54a
 +        long viewer=UserConfig.getInstance(account).getClientUserId();
 +        if(id<=0 || viewer<=0)return false;
 +        String k=indexKey(viewer,chat.id,id);
-+        Entry before=latest.get(k);
-+        if(before!=null && !advances(m,before.message))return false;
-+        latest.put(k,new Entry(m));
++        TLRPC.Message before=latest.get(k);
++        if(before!=null && !advances(m,before))return false;
++        latest.put(k,m);
 +        CardStudio.invalidateCheck(account,id);
 +        return true;
++    }
++
++    // A second response can arrive after the first bitmap has been drawn.
++    // Notify all visible consumers, even if there is no pending lookup left.
++    private static final java.util.WeakHashMap<Watch,Boolean> watches=new java.util.WeakHashMap<>();
++    static void announce(int account,TLRPC.Chat chat,TLRPC.Message hit){
++        if(!index(account,chat,hit))return;
++        long uid=cardOwner(chat.id,hit);
++        boolean started=false;
++        for(Watch w:new java.util.ArrayList<>(watches.keySet())){
++            if(w==null || w.account!=account || w.uid!=uid || w.refresh==null || !w.visible())continue;
++            if(!started){
++                started=true;
++                CardStudio.channelUpdate(account,uid,chat,hit);
++            }
++            w.refresh.run();
++        }
 +    }
 +
 +    // Follow Telegram updates for a visible card only. There is no join request.
@@ -28596,6 +28674,7 @@ index 0000000000000000000000000000000000000000..49f73306d9e4c1fc63786a43236db54a
 +        @Override public void onViewAttachedToWindow(android.view.View v){
 +            if(active)return;
 +
++            watches.put(this,Boolean.TRUE);
 +            active=true;
 +            view.post(this);
 +        }
@@ -28611,6 +28690,7 @@ index 0000000000000000000000000000000000000000..49f73306d9e4c1fc63786a43236db54a
 +            }
 +        }
 +        @Override public void onViewDetachedFromWindow(android.view.View v){
++            watches.remove(this);
 +            active=false;
 +            view.removeCallbacks(this);
 +            unsubscribe();
@@ -28653,8 +28733,7 @@ index 0000000000000000000000000000000000000000..49f73306d9e4c1fc63786a43236db54a
 +            }
 +            if(hit==null)return;
 +            // Do not re-search Telegram for a message we already received.
-+            if(index(account,channel,hit))CardStudio.channelUpdate(account,uid,channel,hit);
-+            if(refresh!=null)refresh.run();
++            announce(account,channel,hit);
 +        }
 +    }
 +
@@ -28704,18 +28783,18 @@ index 0000000000000000000000000000000000000000..49f73306d9e4c1fc63786a43236db54a
 +                    if(viewer!=UserConfig.getInstance(account).getClientUserId())return;
 +                    TLRPC.Message hit=page==null?null:newest(chat,uid,page);
 +                    if(finished || committed){
-+                        if(hit!=null && advances(hit,best) && index(account,chat,hit))
-+                            CardStudio.channelUpdate(account,uid,chat,hit);
++                        if(hit!=null && advances(hit,best))announce(account,chat,hit);
 +                        return;
 +                    }
 +                    if(hit!=null && advances(hit,best))best=hit;
 +                    if(++replies==2)commit();
-+                    else if(best!=null)handler.postDelayed(deadline,3500);
++                    else if(best!=null)handler.postDelayed(deadline,800);
 +                }
 +                void commit(){
 +                    if(finished || committed)return;
 +                    committed=true;
 +                    handler.removeCallbacks(deadline);
++                    if(best==null)best=latest.get(indexKey(viewer,chat.id,uid));
 +                    if(best==null){finish(null);return;}
 +                    read(chat,uid,best);
 +                }
@@ -28742,8 +28821,12 @@ index 0000000000000000000000000000000000000000..49f73306d9e4c1fc63786a43236db54a
 +    private void read(TLRPC.Chat chat,long uid,TLRPC.Message msg){
 +        if(viewer<=0 || viewer!=UserConfig.getInstance(account).getClientUserId()){finish(null);return;}
 +        index(account,chat,msg);
-+        Entry e=latest.get(indexKey(UserConfig.getInstance(account).getClientUserId(),chat.id,uid));
-+        if(e!=null && advances(e.message,msg))msg=e.message;
++        TLRPC.Message e=latest.get(indexKey(UserConfig.getInstance(account).getClientUserId(),chat.id,uid));
++        if(e!=null && advances(e,msg))msg=e;
++        else if(e!=null && e.id==msg.id && stamp(e)==stamp(msg)){
++            // Keep fresh Telegram file references for the same revision.
++            latest.put(indexKey(viewer,chat.id,uid),msg);
++        }
 +        sourceChannel=chat;sourceMessage=msg;sourceOwner=uid;
 +        date=stamp(msg);postId=msg.id;
 +        if(msg.message.endsWith(" reset")){reset=true;finish(null);return;}
@@ -28807,9 +28890,9 @@ index 0000000000000000000000000000000000000000..49f73306d9e4c1fc63786a43236db54a
 +            result.accept(null,false,0,0);return;
 +        }
 +        if(sourceChannel!=null){
-+            Entry e=latest.get(indexKey(viewer,sourceChannel.id,sourceOwner));
-+            if(e!=null && advances(e.message,sourceMessage)){
-+                new CardPost(account,result).direct(sourceChannel,sourceOwner,e.message);
++            TLRPC.Message e=latest.get(indexKey(viewer,sourceChannel.id,sourceOwner));
++            if(e!=null && advances(e,sourceMessage)){
++                new CardPost(account,result).direct(sourceChannel,sourceOwner,e);
 +                return;
 +            }
 +        }
@@ -28819,10 +28902,10 @@ index 0000000000000000000000000000000000000000..49f73306d9e4c1fc63786a43236db54a
 +}
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardStudio.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardStudio.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..5b32f4e7ef4f402fa2bb351bf73a461fd53c46f9
+index 0000000000000000000000000000000000000000..accd0a093c177aeceb658c71e6a785e71b922b2c
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardStudio.java
-@@ -0,0 +1,855 @@
+@@ -0,0 +1,860 @@
 +package org.telegram.ui.Wallet;
 +
 +import android.app.Activity;
@@ -28974,7 +29057,12 @@ index 0000000000000000000000000000000000000000..5b32f4e7ef4f402fa2bb351bf73a461f
 +        ArrayList<TLRPC.Message> copy=new ArrayList<>(page);
 +        new android.os.Handler(android.os.Looper.getMainLooper()).post(()->{
 +            if(viewer<=0 || viewer!=UserConfig.getInstance(account).getClientUserId())return;
-+            for(TLRPC.Message msg:copy)CardPost.index(account,chat,msg);
++            java.util.HashMap<Long,TLRPC.Message> updates=new java.util.HashMap<>();
++            for(TLRPC.Message msg:copy){
++                long owner=CardPost.cardOwner(chat.id,msg);
++                if(owner>0 && CardPost.advances(msg,updates.get(owner)))updates.put(owner,msg);
++            }
++            for(TLRPC.Message msg:updates.values())CardPost.announce(account,chat,msg);
 +        });
 +    }
 +    static void channelUpdate(int account,long id,TLRPC.Chat chat,TLRPC.Message msg){
