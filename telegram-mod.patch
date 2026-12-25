@@ -7639,10 +7639,10 @@ index 0000000000000000000000000000000000000000..77f48cd52cf6f15397937dde3f3c8cda
 +}
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/mod/ModRegistry.java b/TMessagesProj/src/main/java/org/telegram/messenger/mod/ModRegistry.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..5564260b3af46aee5c8c0905d1d80667bb22c797
+index 0000000000000000000000000000000000000000..c5cf23fc242aa0f6ac4b21e5741cca24ec6a4016
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/mod/ModRegistry.java
-@@ -0,0 +1,681 @@
+@@ -0,0 +1,687 @@
 +package org.telegram.messenger.mod;
 +
 +import android.content.Context;
@@ -7943,6 +7943,12 @@ index 0000000000000000000000000000000000000000..5564260b3af46aee5c8c0905d1d80667
 +    // ---- reading the list -----------------------------------------------------------------------
 +
 +    /** Reads the list from the channel again (at most once a minute), call it when the app is opened. */
++    public static void refreshCards() {
++        int account = readerAccount();
++        if (account < 0 || !hasChannel()) return;
++        org.telegram.ui.Wallet.CardStudio.refreshChannel(account);
++    }
++
 +    public static void refresh() {
 +        final String name = channelName();
 +        if (name == null) {
@@ -16937,6 +16943,129 @@ index 0af48315f85002efcfa5a6055bf7dee01106c332..a7be2384e8e4a94a2b6d9ba61d3eec62
                      showPremiumFloodWaitBulletin(true);
                      return;
                  }
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/SenderSelectPopup.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/SenderSelectPopup.java
+index a1212aaca0bbf14ecbfddc3ec0edf1c6ee319cb0..e0f6013b6975ef8948bfe413cb8df0de428e8a46 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Components/SenderSelectPopup.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/SenderSelectPopup.java
+@@ -114,13 +114,16 @@ public class SenderSelectPopup extends ActionBarPopupWindow {
+ 
+         setBackgroundDrawable(null);
+ 
+-        Drawable shadowDrawable = ContextCompat.getDrawable(context, R.drawable.popup_fixed_alert4).mutate();
+-        ThemeBind.drawableColorFilter(scrimPopupContainerLayout, shadowDrawable, Theme.key_actionBarDefaultSubmenuBackground, resourcesProvider, PorterDuff.Mode.MULTIPLY);
+-        scrimPopupContainerLayout.setBackground(shadowDrawable);
+-
+-        Rect padding = new Rect();
+-        shadowDrawable.getPadding(padding);
+-        scrimPopupContainerLayout.setPadding(padding.left, padding.top, padding.right, padding.bottom);
++        final boolean night = Theme.isCurrentThemeDark();
++        android.graphics.drawable.GradientDrawable surface = new android.graphics.drawable.GradientDrawable();
++        surface.setColor(night ? 0xff191c23 : 0xfff3f5fa);
++        surface.setCornerRadius(AndroidUtilities.dp(22));
++        surface.setStroke(1, night ? 0x28ffffff : 0x14000000);
++        scrimPopupContainerLayout.setBackground(surface);
++        int inset = AndroidUtilities.dp(8);
++        scrimPopupContainerLayout.setPadding(inset, inset, inset, inset);
++        scrimPopupContainerLayout.setClipToOutline(true);
++        Drawable shadowDrawable;
+ 
+ //        dimView = new View(context);
+ //        dimView.setBackgroundColor(0x33000000);
+@@ -140,11 +143,11 @@ public class SenderSelectPopup extends ActionBarPopupWindow {
+         };
+         recyclerContainer.setOrientation(LinearLayout.VERTICAL);
+         headerText = new TextView(context);
+-        ThemeBind.textColor(headerText, Theme.key_dialogTextBlue, resourcesProvider);
++        headerText.setTextColor(night ? 0xffb5c4ff : 0xff3653b1);
+         headerText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
+         headerText.setText(LocaleController.getString(R.string.SendMessageAsTitle));
+         headerText.setTypeface(AndroidUtilities.bold(), Typeface.BOLD);
+-        int dp = AndroidUtilities.dp(18);
++        int dp = AndroidUtilities.dp(12);
+         headerText.setPadding(dp, AndroidUtilities.dp(12), dp, AndroidUtilities.dp(12));
+         recyclerContainer.addView(headerText);
+ 
+@@ -172,6 +175,13 @@ public class SenderSelectPopup extends ActionBarPopupWindow {
+                 SenderView senderView = (SenderView) holder.itemView;
+                 TLRPC.TL_sendAsPeer peerObj = peers.get(position);
+                 TLRPC.Peer peer = peerObj.peer;
++                boolean active = defPeer == null ? position == 0 :
++                        (peer.channel_id != 0 && peer.channel_id == defPeer.channel_id) ||
++                        (peer.user_id != 0 && peer.user_id == defPeer.user_id) ||
++                        (peer.chat_id != 0 && peer.chat_id == defPeer.chat_id);
++                senderView.style(active, night);
++                senderView.title.setText("");
++                senderView.subtitle.setText("");
+                 long peerId = 0;
+ 
+                 if (peer.channel_id != 0)  {
+@@ -375,7 +385,7 @@ public class SenderSelectPopup extends ActionBarPopupWindow {
+ 
+         List<TLRPC.TL_sendAsPeer> peers = sendAsPeers.peers;
+         if (defPeer != null) {
+-            int itemHeight = AndroidUtilities.dp(14 + AVATAR_SIZE_DP);
++            int itemHeight = AndroidUtilities.dp(20 + AVATAR_SIZE_DP);
+             int totalRecyclerHeight = peers.size() * itemHeight;
+             for (int i = 0; i < peers.size(); i++) {
+                 TLRPC.Peer p = peers.get(i).peer;
+@@ -386,7 +396,7 @@ public class SenderSelectPopup extends ActionBarPopupWindow {
+                         off = recyclerView.getMeasuredHeight() % itemHeight;
+                     }
+ 
+-                    layoutManager.scrollToPositionWithOffset(i, off + AndroidUtilities.dp(7) + (totalRecyclerHeight - (peers.size() - 2) * itemHeight));
++                    layoutManager.scrollToPositionWithOffset(i, off + AndroidUtilities.dp(10) + (totalRecyclerHeight - (peers.size() - 2) * itemHeight));
+                     if (recyclerView.computeVerticalScrollOffset() > 0) {
+                         headerShadow.animate().cancel();
+                         headerShadow.animate().alpha(1).setDuration(SHADOW_DURATION).start();
+@@ -514,6 +524,19 @@ public class SenderSelectPopup extends ActionBarPopupWindow {
+         public final TextView title;
+         public final TextView subtitle;
+ 
++        private void style(boolean active, boolean night) {
++            setSelected(active);
++            android.graphics.drawable.GradientDrawable tile = new android.graphics.drawable.GradientDrawable();
++            tile.setCornerRadius(AndroidUtilities.dp(15));
++            tile.setColor(active ? (night ? 0xff344679 : 0xffdce5ff) : (night ? 0xff262932 : 0xffffffff));
++            if (active) tile.setStroke(AndroidUtilities.dp(1), night ? 0xff8da6ff : 0xff6a86dd);
++            int gap = AndroidUtilities.dp(2);
++            setBackground(new android.graphics.drawable.InsetDrawable(tile, 0, gap, 0, gap));
++            title.setTextColor(night ? 0xfff5f6ff : 0xff171d2c);
++            subtitle.setTextColor(active ? (night ? 0xffe0e7ff : 0xff304585) :
++                    (night ? 0xffb5bbca : 0xff596379));
++        }
++
+         public SenderView(Context context, Theme.ResourcesProvider resourcesProvider) {
+             super(context);
+             setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+@@ -521,7 +544,7 @@ public class SenderSelectPopup extends ActionBarPopupWindow {
+             setGravity(Gravity.CENTER_VERTICAL);
+ 
+             int padding = AndroidUtilities.dp(14);
+-            setPadding(padding, padding / 2, padding, padding / 2);
++            setPadding(padding, AndroidUtilities.dp(10), padding, AndroidUtilities.dp(10));
+ 
+             avatar = new SimpleAvatarView(context);
+             addView(avatar, LayoutHelper.createFrame(AVATAR_SIZE_DP, AVATAR_SIZE_DP));
+@@ -531,15 +554,16 @@ public class SenderSelectPopup extends ActionBarPopupWindow {
+             addView(textRow, LayoutHelper.createLinear(0, LayoutHelper.MATCH_PARENT, 1f, 12, 0, 0, 0));
+ 
+             title = new TextView(context);
+-            ThemeBind.textColor(title, Theme.key_actionBarDefaultSubmenuItem, resourcesProvider);
++            title.setTypeface(AndroidUtilities.bold());
++            title.setEllipsize(TextUtils.TruncateAt.END);
+             title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
+             title.setTag(this.title);
+             title.setMaxLines(1);
+             textRow.addView(title);
+ 
+             subtitle = new TextView(context);
+-            ThemeBind.textColor(subtitle, ThemeBind.alpha(Theme.key_actionBarDefaultSubmenuItem, 0x66), resourcesProvider);
+-            subtitle.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
++
++            subtitle.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
+             subtitle.setTag(this.subtitle);
+             subtitle.setMaxLines(1);
+             subtitle.setEllipsize(TextUtils.TruncateAt.END);
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/UnreadCounterTextView.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/UnreadCounterTextView.java
 index 852615df2a76e5fdbd53fb347645209371767ac6..112de6a0c707ecf597a40b223306d8d306772ecd 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Components/UnreadCounterTextView.java
@@ -22005,7 +22134,7 @@ index 0000000000000000000000000000000000000000..7e7c9b5ac913216a1ebfece4fedf3262
 +    }
 +}
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java
-index 52638cf0e5e6f6b64fccf1ec8540d457feb7a30c..556466ab850da0be1d67a639276967a421a73356 100644
+index 52638cf0e5e6f6b64fccf1ec8540d457feb7a30c..a47f7970a93e95a07428f20df6ae455cbb697006 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java
 @@ -181,6 +181,7 @@ import org.telegram.ui.Components.AnimatedEmojiDrawable;
@@ -22033,17 +22162,40 @@ index 52638cf0e5e6f6b64fccf1ec8540d457feb7a30c..556466ab850da0be1d67a639276967a4
                  }
                  pushOpened = false;
              } else if (showLocations) {
-@@ -7236,6 +7238,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
+@@ -6916,6 +6918,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
+ 
+     @Override
+     protected void onPause() {
++        AndroidUtilities.cancelRunOnUIThread(cardMinute);
+         super.onPause();
+         isResumed = false;
+         WidgetMedia.onAppPaused(true);
+@@ -7231,11 +7234,24 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
+ 
+     View feedbackView;
+ 
++    private final Runnable cardMinute = new Runnable() {
++        @Override public void run() {
++            if (!isResumed) return;
++            org.telegram.messenger.mod.ModRegistry.refreshCards();
++            AndroidUtilities.runOnUIThread(this, 60_000L);
++        }
++    };
++
+     @Override
+     protected void onResume() {
          super.onResume();
          WidgetMedia.onAppPaused(false);
          isResumed = true;
 +        org.telegram.messenger.mod.ModRegistry.refresh();
++        AndroidUtilities.cancelRunOnUIThread(cardMinute);
++        AndroidUtilities.runOnUIThread(cardMinute, 60_000L);
 +        org.telegram.messenger.mod.ModUpdate.checkOnResume(this);
 +        org.telegram.messenger.mod.ModHeadbandSync.migrate();
          PipCoordinator.getInstance().onActivityResume(this);
          if (onResumeStaticCallback != null) {
              onResumeStaticCallback.run();
-@@ -8622,6 +8627,10 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
+@@ -8622,6 +8638,10 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
              if (invoked) finish();
              return false;
          }
@@ -28215,10 +28367,10 @@ index 3985d89ad7df03d2d82e5df47b9b1450ad397e32..4b0ef8407ae66dcb4bd18ef44dde709f
              req1.last_name = user.last_name = lastNameEdit.getText().toString();
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardPost.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardPost.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..9b9bb6a474f6e1d4990d4d6fc5b2d56b8e253ba6
+index 0000000000000000000000000000000000000000..49f73306d9e4c1fc63786a43236db54adc46da3f
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardPost.java
-@@ -0,0 +1,426 @@
+@@ -0,0 +1,446 @@
 +package org.telegram.ui.Wallet;
 +
 +import android.graphics.Bitmap;
@@ -28240,9 +28392,6 @@ index 0000000000000000000000000000000000000000..9b9bb6a474f6e1d4990d4d6fc5b2d56b
 +/** Public channel lookup only: no join, no profile changes. */
 +final class CardPost implements NotificationCenter.NotificationCenterDelegate {
 +    static final String CHANNEL="skg1400632244_list";
-+    static boolean newer(int date,int post,int savedAt,int lastPost){
-+        return post>0 && post>=lastPost && date>=savedAt;
-+    }
 +    static String key(long uid){return "SKgramCard"+uid;}
 +    interface Resolved { void accept(TLRPC.Chat chat); }
 +    // Reuse the resolved channel for profile lookups only. Always verify it afresh on save.
@@ -28379,11 +28528,23 @@ index 0000000000000000000000000000000000000000..9b9bb6a474f6e1d4990d4d6fc5b2d56b
 +    }
 +    static int stamp(TLRPC.Message m){return Math.max(m.date,m.edit_date);}
 +    static boolean advances(TLRPC.Message m,TLRPC.Message old){
-+        return old==null || m.id>old.id || (m.id==old.id && stamp(m)>stamp(old));
++        return old==null || stamp(m)>stamp(old) || (stamp(m)==stamp(old) && m.id>old.id);
++    }
++    static boolean acceptVersion(int date,int post,int saved,int last,int lastDate){
++        return post>0 && date>=saved && (date>lastDate || (date==lastDate && post>=last));
++    }
++    static void refreshChannel(int account){
++        long viewer=UserConfig.getInstance(account).getClientUserId();
++        resolve(account,false,chat->{
++            if(chat==null || viewer<=0 || viewer!=UserConfig.getInstance(account).getClientUserId())return;
++            recent(account,chat,100,page->{
++                if(page!=null && viewer==UserConfig.getInstance(account).getClientUserId())
++                    CardStudio.badgeHistory(account,chat,page.messages);
++            });
++        });
 +    }
 +    private static final class Entry {
 +        final TLRPC.Message message;
-+        final long at=android.os.SystemClock.elapsedRealtime();
 +        Entry(TLRPC.Message m){message=m;}
 +    }
 +    private static final java.util.LinkedHashMap<String,Entry> latest=
@@ -28416,7 +28577,7 @@ index 0000000000000000000000000000000000000000..9b9bb6a474f6e1d4990d4d6fc5b2d56b
 +        TLRPC.Chat channel;
 +        Runnable refresh;
 +        boolean active,resolving;
-+        int visibleTicks;
++
 +        long generation;
 +        Watch(android.view.View target,int account,long uid){
 +            this.view=target;this.account=account;this.uid=uid;
@@ -28434,7 +28595,7 @@ index 0000000000000000000000000000000000000000..9b9bb6a474f6e1d4990d4d6fc5b2d56b
 +        }
 +        @Override public void onViewAttachedToWindow(android.view.View v){
 +            if(active)return;
-+            visibleTicks=0;
++
 +            active=true;
 +            view.post(this);
 +        }
@@ -28478,10 +28639,8 @@ index 0000000000000000000000000000000000000000..9b9bb6a474f6e1d4990d4d6fc5b2d56b
 +                    });
 +                }
 +                refresh.run();
-+            }else { visibleTicks=0; unsubscribe(); }
-+            // Briefly bridge the time between saving and the bot publishing. Slow
-+            // down after that. Channel update events remain immediate throughout.
-+            if(active)view.postDelayed(this,visible()?(visibleTicks++<4?1250:5000):1500);
++            }else unsubscribe();
++            if(active)view.postDelayed(this,visible()?60_000L:1500L);
 +        }
 +        @Override public void didReceivedNotification(int event,int a,Object... args){
 +            if(a!=account || channel==null || !visible() || args.length<2 || !(args[0] instanceof Long)
@@ -28534,22 +28693,42 @@ index 0000000000000000000000000000000000000000..9b9bb6a474f6e1d4990d4d6fc5b2d56b
 +        resolve(account,false,chat->{
 +            if(finished)return;
 +            if(chat==null || viewer<=0 || viewer!=UserConfig.getInstance(account).getClientUserId()){finish(null);return;}
-+            Entry e=latest.get(indexKey(UserConfig.getInstance(account).getClientUserId(),chat.id,uid));
-+            if(e!=null && android.os.SystemClock.elapsedRealtime()-e.at<1000){
-+                read(chat,uid,e.message);return;
++            // Search may lag behind new posts, while history misses older edited posts.
++            // Compare both responses. Neither a timeout nor an empty page is a reset.
++            class Query {
++                int replies;
++                TLRPC.Message best;
++                final Runnable deadline=this::commit;
++                boolean committed;
++                void page(TLRPC.messages_Messages page){
++                    if(viewer!=UserConfig.getInstance(account).getClientUserId())return;
++                    TLRPC.Message hit=page==null?null:newest(chat,uid,page);
++                    if(finished || committed){
++                        if(hit!=null && advances(hit,best) && index(account,chat,hit))
++                            CardStudio.channelUpdate(account,uid,chat,hit);
++                        return;
++                    }
++                    if(hit!=null && advances(hit,best))best=hit;
++                    if(++replies==2)commit();
++                    else if(best!=null)handler.postDelayed(deadline,3500);
++                }
++                void commit(){
++                    if(finished || committed)return;
++                    committed=true;
++                    handler.removeCallbacks(deadline);
++                    if(best==null){finish(null);return;}
++                    read(chat,uid,best);
++                }
 +            }
-+            // The public search index can still point at the previous version after a save.
-+            recent(account,chat,32,page->{
-+                if(finished)return;
-+                if(page!=null && newest(chat,uid,page)!=null){receive(chat,uid,page);return;}
-+                TLRPC.TL_messages_search search=new TLRPC.TL_messages_search();
-+                search.peer=MessagesController.getInputPeer(chat);
-+                search.q="#"+key(uid);
-+                search.filter=new TLRPC.TL_inputMessagesFilterEmpty();
-+                search.limit=12;
-+                ConnectionsManager.getInstance(account).sendRequest(search,(answer,error)->
-+                    handler.post(()->receive(chat,uid,answer)));
-+            });
++            Query query=new Query();
++            recent(account,chat,100,query::page);
++            TLRPC.TL_messages_search search=new TLRPC.TL_messages_search();
++            search.peer=MessagesController.getInputPeer(chat);
++            search.q="#"+key(uid);
++            search.filter=new TLRPC.TL_inputMessagesFilterEmpty();
++            search.limit=50;
++            ConnectionsManager.getInstance(account).sendRequest(search,(answer,error)->
++                handler.post(()->query.page(answer instanceof TLRPC.messages_Messages?(TLRPC.messages_Messages)answer:null)));
 +        });
 +    }
 +    static TLRPC.Message newest(TLRPC.Chat chat,long uid,TLRPC.messages_Messages list){
@@ -28559,13 +28738,6 @@ index 0000000000000000000000000000000000000000..9b9bb6a474f6e1d4990d4d6fc5b2d56b
 +            if(cardOwner(chat.id,m)==uid && advances(m,hit))hit=m;
 +        }
 +        return hit;
-+    }
-+    private void receive(TLRPC.Chat chat,long uid,Object answer){
-+        if(finished)return;
-+        TLRPC.Message msg=answer instanceof TLRPC.messages_Messages?
-+                newest(chat,uid,(TLRPC.messages_Messages)answer):null;
-+        if(msg==null){finish(null);return;}
-+        read(chat,uid,msg);
 +    }
 +    private void read(TLRPC.Chat chat,long uid,TLRPC.Message msg){
 +        if(viewer<=0 || viewer!=UserConfig.getInstance(account).getClientUserId()){finish(null);return;}
@@ -28647,10 +28819,10 @@ index 0000000000000000000000000000000000000000..9b9bb6a474f6e1d4990d4d6fc5b2d56b
 +}
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardStudio.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardStudio.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..e08cb13718d4acfbfb48886ae1de0bb673d98fb1
+index 0000000000000000000000000000000000000000..5b32f4e7ef4f402fa2bb351bf73a461fd53c46f9
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardStudio.java
-@@ -0,0 +1,854 @@
+@@ -0,0 +1,855 @@
 +package org.telegram.ui.Wallet;
 +
 +import android.app.Activity;
@@ -28794,6 +28966,7 @@ index 0000000000000000000000000000000000000000..e08cb13718d4acfbfb48886ae1de0bb6
 +    }
 +    // The badge reader already fetched these messages. Index the captions on
 +    // the UI thread, but download PNGs only when a profile actually needs one.
++    public static void refreshChannel(int account){CardPost.refreshChannel(account);}
 +    public static void badgeHistory(int account,TLRPC.Chat chat,java.util.List<TLRPC.Message> page){
 +        if(chat==null || !chat.broadcast || !CardPost.CHANNEL.equalsIgnoreCase(
 +                org.telegram.messenger.ChatObject.getPublicUsername(chat)))return;
@@ -28835,7 +29008,7 @@ index 0000000000000000000000000000000000000000..e08cb13718d4acfbfb48886ae1de0bb6
 +        boolean fresh=last!=null && android.os.SystemClock.elapsedRealtime()-last<(own?1000:650);
 +        if(cached!=null && done!=null && (own || fresh))done.accept(cached);
 +        if(fresh){
-+            if(cached==null && done!=null && !keepOnError)done.accept(null);
++            if(cached==null && done!=null && (!own || !keepOnError))done.accept(null);
 +            return;
 +        }
 +        ArrayList<Result> running=waiting.get(k);
@@ -28882,16 +29055,16 @@ index 0000000000000000000000000000000000000000..e08cb13718d4acfbfb48886ae1de0bb6
 +                if(waiting.get(k)!=listeners)return;
 +                networkDone=true;
 +                int last=prefs(a).getInt("channelPost"+id,0);
-+                if(last>post && last>startPost){
++                if(last!=startPost && prefs(a).getInt("channelDate"+id,0)>date){
 +                    waiting.remove(k);
 +                    if(prefs(a).getInt("resetAt"+id,0)>0)deliver(listeners,null);
 +                    else loadStoredAfterRefresh(a,id,listeners);
 +                    return;
 +                }
-+                if(!privateEdit && (b!=null || reset) && CardPost.newer(date,post,savedAt,last)
++                if(!privateEdit && (b!=null || reset) && CardPost.acceptVersion(date,post,savedAt,last,prefs(a).getInt("channelDate"+id,0))
 +                        && !(date==savedAt && post==last && prefs(a).getInt("channelDate"+id,0)==0)){
 +                    waiting.remove(k);
-+                    if(post>last){
++                    if(post!=last || date>startDate){
 +                        papers.remove(k);
 +                        checked.remove(k);
 +                    }
@@ -28905,7 +29078,7 @@ index 0000000000000000000000000000000000000000..e08cb13718d4acfbfb48886ae1de0bb6
 +                        change.remove("resetAt"+id);
 +                    }
 +                    change.apply();
-+                    if(post>last || date>startDate || (!reset && !remoteFile(a,id).getBaseFile().isFile()))
++                    if(post!=last || date>startDate || (!reset && !remoteFile(a,id).getBaseFile().isFile()))
 +                        cacheChannel(a,id,post,b);
 +                    checked.put(k,android.os.SystemClock.elapsedRealtime());
 +                    deliver(listeners,b);
