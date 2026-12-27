@@ -1,6 +1,6 @@
 // BotFather > Serverless > Handlers > message. Use a dedicated bot.
 // Grant only Post Messages in the channel. The channel creator sends /connect once.
-import { api, cache, kv } from 'sdk';
+import { api, cache, kv, InputFile } from 'sdk';
 
 const channel = '@skg1400632244_list';
 const fileName = 'SKgram-card.png';
@@ -30,55 +30,100 @@ function isCard(bytes) {
   return false;
 }
 
+const version = 'SKgram v22';
+const code = e => e?.code || e?.error_code || 'SDK';
+
 export default async function (m) {
   const uid = m.from?.id;
   if (!Number.isSafeInteger(uid) || uid <= 0 || m.from.is_bot ||
-      m.chat?.type !== 'private' || m.chat.id !== uid || m.forward_origin ||
+      m.chat?.type !== 'private' || m.chat.id !== uid ||
       m.sender_chat || m.via_bot || m.business_connection_id) return;
   const target = {chat_id: channel, disable_notification: true};
   const lang = (m.from.language_code || 'en').toLowerCase().split(/[-_]/)[0];
   const t = (uk, ru, en) => lang === 'uk' ? uk : lang === 'ru' ? ru : en;
   const reply = text => api.sendMessage({chat_id: uid, text});
-  const prompt = t('Будь ласка, видаліть чат із цим ботом, але не блокуйте його. Він потрібен для оновлення картки.',
+  const command = (m.text || '').trim().split(/\s/)[0].split('@')[0].toLowerCase();
+  if (command === '/ping') return reply(version + ' • OK');
+  const help = t('Відкрийте дизайн картки у SKgram і натисніть «Зберегти». Фон і Telegram ID будуть публічними в ',
+    'Откройте дизайн карты в SKgram и нажмите «Сохранить». Фон и Telegram ID будут публичными в ',
+    'Open the card editor in SKgram and tap Save. The background and Telegram ID will be public in ') + channel;
+  let stage = 'RATE';
+  try {
+    await processCard(m, uid, target, t, reply, command, help, value => { stage = value; });
+  } catch (error) {
+    console.warn(version, stage, code(error), error?.method || '');
+    const wait = error?.parameters?.retry_after;
+    await reply(version + ' • ' + stage + ' ' + code(error) + (wait ? ' • ' + wait + ' s' : '') +
+      '\n' + t('Перевірте /status або зверніться до @skrtly.',
+      'Проверьте /status или обратитесь к @skrtly.', 'Check /status or contact @skrtly.'));
+  }
+}
+
+async function processCard(m, uid, target, t, reply, cmd, help, step) {
+  const prompt = t('Картку оновлено. ', 'Карта обновлена. ', 'Card updated. ') + t('Будь ласка, видаліть чат із цим ботом, але не блокуйте його. Він потрібен для оновлення картки.',
     'Пожалуйста, удалите чат с этим ботом, но не блокируйте его. Он нужен для обновления карты.',
     'Please delete this chat, but do not block the bot. You need it to update your card.');
   const busy = t('Спробуйте зберегти ще раз за хвилину.', 'Повторите сохранение через минуту.', 'Try saving again in a minute.');
-  const count = await cache.incr('flood:' + uid, 1, {ttl: 60});
-  if (count > 8) return count === 9 ? reply(busy) : undefined;
-  if (m.text === '/start' || m.text === '/status') {
-    try {
-      const me = await api.getMe({});
-      const rights = await api.getChatMember({chat_id: channel, user_id: me.id});
-      if (rights.can_post_messages) return reply('SKgram v15 • ' + channel + ' ✓');
-    } catch {}
-    return reply(t('Перевірте права бота на публікацію.', 'Проверьте права бота на публикацию.', 'Check bot posting rights.'));
-  }
-  if (m.text === '/connect') {
-    const owner = await api.getChatMember({chat_id: channel, user_id: uid});
-    if (owner.status !== 'creator') return;
-    const me = await api.getMe({});
+  if (cmd === '/status' || cmd === '/start' || cmd === '/connect') {
+    step('BOT');
+    const me = await api.getMe();
+    step('CHANNEL');
     const rights = await api.getChatMember({chat_id: channel, user_id: me.id});
-    if (!rights.can_post_messages) return reply('Боту потрібне право публікації в каналі.');
+    if (!rights.can_post_messages) return reply(version + ' • POST_OFF • ' + channel);
+    if (cmd !== '/connect') return reply(version + ' • @' + me.username + ' • ' + channel + ' • POST_OK\n' + help);
+    step('OWNER');
+    const owner = await api.getChatMember({chat_id:channel,user_id:uid});
+    if (owner.status !== 'creator') return reply('OWNER_ONLY');
+    step('CONNECT');
     await api.sendMessage({...target, text: '#SKgramRelayV1 @' + me.username + ' ' + me.id});
     return reply('Канал підключено. Залиш службовий допис у каналі.');
   }
-  // Never accept a client-supplied destination, user ID or public caption.
+  const count = await cache.incr('flood:' + uid, 1, {ttl: 60});
+  if (count > 8) return count === 9 ? reply(busy) : undefined;
+  if (m.forward_origin) return reply('FORWARDED • ' + help);
+  if (cmd === '/skgram_order_v1') {
+    const data = (m.text || '').split(' ')[1] || '';
+    if (m.text !== '/skgram_order_v1 ' + data || data.length < 16 || data.length > 3840 ||
+        data.length % 8 !== 0 || /[^A-Za-z0-9_-]/.test(data) || !Number.isSafeInteger(m.message_id))
+      return reply('ORDER_FORMAT');
+    const key = 'order:v1:' + uid;
+    const lock = 'lock:' + key;
+    step('ORDER_LOCK');
+    if (!await cache.add(lock, m.message_id, {ttl: 30})) return reply(busy);
+    try {
+      step('ORDER_STATE');
+      const previous = await kv.get(key, {consistent: true});
+      if (previous && previous.request >= m.message_id) return;
+      if (!await cache.add('rate:' + key, true, {ttl: 10})) return reply(busy);
+      step('ORDER_POST');
+      const post = await api.sendMessage({...target, text: '#SKgramOrder' + uid + ' ' + data});
+      if (!post?.message_id) return reply('ORDER_POST');
+      await kv.set(key, {request:m.message_id, post:post.message_id});
+      step('ORDER_REPLY');
+      return await reply(t('Порядок подарунків оновлено у SKgram.',
+        'Порядок подарков обновлён в SKgram.', 'Gift order updated in SKgram.'));
+    } finally {
+      try { if (await cache.get(lock) === m.message_id) await cache.delete(lock); }
+      catch { console.warn('Order unlock failed'); }
+    }
+  }
   const tag = '#SKgramCard' + uid;
   const doc = m.document;
-  const command = doc ? m.caption : m.text;
-  const cleanup = command === '/skgram_reset_v1 cleanup' || command === '/skgram_publish_v1 cleanup';
-  const reset = !doc && (command === '/skgram_reset_v1' || command === '/skgram_reset_v1 cleanup');
-  if (!reset && (!doc || !['/skgram_publish_v1', '/skgram_publish_v1 cleanup'].includes(command) ||
-      doc.file_name !== fileName || doc.mime_type !== 'image/png' ||
-      !(doc.file_size > 0 && doc.file_size <= 4194304))) return;
-  const failed = t('Не вдалося підтвердити публікацію. Спробуйте пізніше.',
-    'Не удалось подтвердить публикацию. Попробуйте позже.', 'Could not confirm publication. Try again later.');
+  const command = (doc ? m.caption || '' : m.text || '').trim().replace(/\s+/g,' ');
+  const reset = !doc && /^\/skgram_reset_v1(?: cleanup)?$/.test(command);
+  const cleanup = command.endsWith(' cleanup');
+  if (!reset && (!doc || !/^\/skgram_publish_v1(?: cleanup)?$/.test(command)))
+    return reply((doc ? 'CAPTION' : 'DOCUMENT') + ' • ' + help);
+  if (doc && (!doc.file_id || doc.file_size > 4194304)) return reply('FILE • PNG 1008×615 • max 4 MiB');
+  const failed = t('Не вдалося підтвердити публікацію.', 'Не удалось подтвердить публикацию.', 'Could not confirm publication.');
+  step('LOCK');
   // Keys are derived only from the verified private sender. Never trust a caption as a post ID.
   const stateKey = 'card:v15:' + uid;
   const lock = 'lock:' + stateKey;
   const delivery = 'delivery:' + uid + ':' + m.message_id;
   if (!await cache.add(lock, m.message_id, {ttl: 90})) return reply(busy);
   try {
+    step("STATE");
     const old = await kv.get(stateKey, {consistent: true});
     if (old && old.request === m.message_id) {
       if (!old.notified) {
@@ -87,21 +132,32 @@ export default async function (m) {
       }
       return;
     }
-    if (old && old.request > m.message_id) return;
+    if (old && old.request > m.message_id) return reply('STALE • ' + busy);
     if (!await cache.add(delivery, true, {ttl: 600})) return;
-    const member = await api.getChatMember({chat_id: channel, user_id: uid});
-    if (member.status === 'kicked') return reply(failed);
-    if (!reset) {
-      const bytes = await api.getFileContent(doc.file_id);
-      if (!isCard(bytes)) return reply(t('Невірний формат фону.', 'Неверный формат фона.', 'Invalid background format.'));
+    step('MEMBER');
+    try {
+      const member = await api.getChatMember({chat_id: channel, user_id: uid});
+      if (member.status === 'kicked') return reply('RESTRICTED • ' + failed);
+    } catch (e) {
+      if (!/USER_NOT_PARTICIPANT|user is not a member/i.test(e.description || '')) throw e;
     }
+    let file;
+    if (!reset) {
+      step('DOWNLOAD');
+      const bytes = await api.getFileContent(doc.file_id);
+      if (!isCard(bytes)) return reply('PNG • 1008×615 • ' + help);
+      // SKgram readers require the exact filename and MIME in the channel.
+      file = () => doc.file_name === fileName && doc.mime_type === 'image/png'
+        ? doc.file_id : new InputFile(bytes, fileName, {type:'image/png'});
+    }
+    step('POST');
     const now = Math.floor(Date.now()/1000);
     let post;
     // A channel post older than the deletion window can still have its media replaced.
     if (!reset && old && !old.reset && old.id > 0 && now-old.date >= 47*3600) {
       try {
         post = await api.editMessageMedia({chat_id:channel, message_id:old.id,
-          media:{type:'document',media:doc.file_id,caption:tag}});
+          media:{type:'document',media:file(),caption:tag}});
       } catch (error) {
         if (/message is not modified/i.test(error.description || error.message || '')) {
           post = {message_id:old.id,date:old.date};
@@ -112,7 +168,7 @@ export default async function (m) {
     }
     if (!post) post = reset
       ? await api.sendMessage({...target, text: tag + ' reset'})
-      : await api.sendDocument({...target, document: doc.file_id, caption: tag});
+      : await api.sendDocument({...target, document: file(), caption: tag});
     if (!Number.isSafeInteger(post.message_id) || post.message_id<=0) return reply(failed);
     const previous = old ? [...(old.pending || []), {id:old.id,date:old.date}] : [];
     const state = {id:post.message_id,date:post.date || now,reset,request:m.message_id,
@@ -124,8 +180,8 @@ export default async function (m) {
       await reply(prompt);
       state.notified=true;
     } catch (error) {
-      console.warn('Card reply failed',error.error_code || error.type);
-      if (!error.parameters?.retry_after && error.error_code!==403) {
+      console.warn('Card reply failed',code(error) || error.type);
+      if (!error.parameters?.retry_after && code(error)!==403) {
         try { await reply(prompt); state.notified=true; } catch { console.warn('Card reply retry failed'); }
       }
     }
@@ -141,10 +197,8 @@ export default async function (m) {
       state.pending=pending;
       try { await kv.set(stateKey,state); } catch { console.warn('Card state update failed'); }
     }
-  } catch (error) {
-    console.warn('Card publish failed',error.error_code || error.type);
-    return reply(failed);
   } finally {
-    if (await cache.get(lock) === m.message_id) await cache.delete(lock);
+    try { if (await cache.get(lock) === m.message_id) await cache.delete(lock); }
+    catch { console.warn('Lock will expire'); }
   }
 }
