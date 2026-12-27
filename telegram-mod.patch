@@ -17656,7 +17656,7 @@ index 4d611fbd42e97cc2b7e3b4e0bca5918beaf6c724..3edd5a29a61559c328b8bd053630d4ef
                  }
                  if (item.collapsed) { // checkable
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Gifts/ProfileGiftsContainer.java b/TMessagesProj/src/main/java/org/telegram/ui/Gifts/ProfileGiftsContainer.java
-index 6d54093773f44d548b92ff231b72c63cea707851..3714b0ecc687665abd9d712605d696f44de4a0ac 100644
+index 6d54093773f44d548b92ff231b72c63cea707851..bfc885e475a68fa20534c88ec2fee3eb6a331f85 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Gifts/ProfileGiftsContainer.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Gifts/ProfileGiftsContainer.java
 @@ -65,6 +65,8 @@ import org.telegram.messenger.MessagesController;
@@ -17758,7 +17758,7 @@ index 6d54093773f44d548b92ff231b72c63cea707851..3714b0ecc687665abd9d712605d696f4
  
                  update(true);
                  if (list != null && isAttachedToWindow() && (!listView.canScrollVertically(1) || isLoadingVisible())) {
-@@ -590,13 +632,104 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+@@ -590,13 +632,102 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
              return false;
          }
  
@@ -17835,21 +17835,19 @@ index 6d54093773f44d548b92ff231b72c63cea707851..3714b0ecc687665abd9d712605d696f4
 +            update(false);
 +            if (!changed) return;
 +            long owner = orderOwner();
-+            new AlertDialog.Builder(getContext())
-+                .setTitle(t("Порядок подарунків", "Порядок подарков", "Gift order"))
-+                .setMessage(t("Бот опублікує ваш Telegram ID і порядок видимих подарунків у відкритому каналі ",
-+                    "Бот опубликует ваш Telegram ID и порядок видимых подарков в открытом канале ",
-+                    "The bot will publish your Telegram ID and visible gift order in the public channel ") + "@skg1400632244_list")
-+                .setNegativeButton(getString(R.string.Cancel), null)
-+                .setPositiveButton(getString(R.string.Save), (dialog, which) -> {
-+                    if (list == null || !list.gifts.containsAll(items) || GiftOrder.encode(items).length() != items.size()*8) {
-+                        notice(t("Список змінився. Повторіть спробу", "Список изменился. Повторите попытку", "Gifts changed. Try again"));
-+                        return;
++            String data = GiftOrder.encode(items);
++            if (list == null || !list.gifts.containsAll(items) || data.length() != items.size()*8) {
++                notice(t("Список змінився. Повторіть спробу", "Список изменился. Повторите попытку", "Gifts changed. Try again"));
++                return;
++            }
++            GiftOrder.publish(currentAccount, owner, data,
++                () -> notice(t("Бот недоступний", "Бот недоступен", "Bot unavailable")),
++                () -> {
++                    if (isAttachedToWindow()) {
++                        removeCallbacks(pollOrder);
++                        postDelayed(pollOrder, 2500);
 +                    }
-+                    GiftOrder.publish(currentAccount, owner, GiftOrder.encode(items),
-+                        () -> notice(t("Бот недоступний", "Бот недоступен", "Bot unavailable")),
-+                        () -> { if (isAttachedToWindow()) { removeCallbacks(pollOrder); postDelayed(pollOrder, 2500); } });
-+                }).show();
++                });
 +        }
 +
          private ArrayList<TL_stars.SavedStarGift> reorderSnapshot;
@@ -17864,7 +17862,7 @@ index 6d54093773f44d548b92ff231b72c63cea707851..3714b0ecc687665abd9d712605d696f4
              }
              parent.updatedReordering(parent.isReordering());
              for (int i = 0; i < listView.getChildCount(); ++i) {
-@@ -612,6 +745,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+@@ -612,6 +743,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
  
          public void resetReordering() {
              if (!reordering) return;
@@ -17872,7 +17870,7 @@ index 6d54093773f44d548b92ff231b72c63cea707851..3714b0ecc687665abd9d712605d696f4
              if (list != null) {
                  list.sendReorder(reorderSnapshot);
              }
-@@ -620,12 +754,14 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+@@ -620,12 +752,14 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
          }
  
          public boolean hasReorderChanges() {
@@ -17887,7 +17885,7 @@ index 6d54093773f44d548b92ff231b72c63cea707851..3714b0ecc687665abd9d712605d696f4
              if (list != null && list.isOrderChanged(reorderSnapshot)) {
                  list.restoreOrder(reorderSnapshot);
                  if (isCollection) {
-@@ -697,11 +833,11 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+@@ -697,11 +831,11 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
              final int spanCount = Math.max(1, list == null || list.totalCount == 0 ? 3 : Math.min(3, list.totalCount));
              if (list != null) {
                  int spanCountLeft = 3;
@@ -17904,7 +17902,7 @@ index 6d54093773f44d548b92ff231b72c63cea707851..3714b0ecc687665abd9d712605d696f4
                      spanCountLeft--;
                      if (spanCountLeft == 0) {
                          spanCountLeft = 3;
-@@ -749,7 +885,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+@@ -749,7 +883,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
              if (item.object instanceof TL_stars.SavedStarGift) {
                  final TL_stars.SavedStarGift userGift = (TL_stars.SavedStarGift) item.object;
                  if (reordering) {
@@ -17913,7 +17911,7 @@ index 6d54093773f44d548b92ff231b72c63cea707851..3714b0ecc687665abd9d712605d696f4
                      if (!(userGift.gift instanceof TL_stars.TL_starGiftUnique)) {
                          return;
                      }
-@@ -771,40 +907,55 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+@@ -771,40 +905,55 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
                          listView.scrollToPosition(0);
                      }
                  } else {
@@ -17995,13 +17993,13 @@ index 6d54093773f44d548b92ff231b72c63cea707851..3714b0ecc687665abd9d712605d696f4
                  final ItemOptions o = ItemOptions.makeOptions(parent.fragment, view, true);
                  parent.currentMenu = o;
                  if (parent.collections.isMine() && (isCollection || parent.collections.getCollections().size() > 0 || true)) {
-@@ -910,6 +1061,13 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+@@ -910,6 +1059,13 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
                      });
                      o.addGap();
                  }
 +                if (!isCollection && !reordering && GiftOrder.visible(savedStarGift)
 +                        && orderOwner() == UserConfig.getInstance(currentAccount).getClientUserId()) {
-+                    o.add(R.drawable.tabs_reorder, t("Порядок у SKgram", "Порядок в SKgram", "Arrange in SKgram"), () -> {
++                    o.add(R.drawable.tabs_reorder, t("Порядок у SKgram · через бота", "Порядок в SKgram · через бота", "Arrange in SKgram via bot"), () -> {
 +                        preparing = true;
 +                        loadOrderPage();
 +                    });
@@ -46858,10 +46856,10 @@ index bc4d48b39edea0344b0d2d5595c0dca91e256a87..998b6c148d72cb52b81af22aac59b142
  RELEASE_KEY_ALIAS=androidkey
 diff --git a/tgcloud/handlers/message.js b/tgcloud/handlers/message.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..4f69de8fea4d0482e0b37e097a5fb29af1538f3a
+index 0000000000000000000000000000000000000000..238c01ba926891d333560cb76f9b19233287b0d7
 --- /dev/null
 +++ b/tgcloud/handlers/message.js
-@@ -0,0 +1,204 @@
+@@ -0,0 +1,202 @@
 +// BotFather > Serverless > Handlers > message. Use a dedicated bot.
 +// Grant only Post Messages in the channel. The channel creator sends /connect once.
 +import { api, cache, kv, InputFile } from 'sdk';
@@ -46894,7 +46892,7 @@ index 0000000000000000000000000000000000000000..4f69de8fea4d0482e0b37e097a5fb29a
 +  return false;
 +}
 +
-+const version = 'SKgram v22';
++const version = 'SKgram v23';
 +const code = e => e?.code || e?.error_code || 'SDK';
 +
 +export default async function (m) {
@@ -46945,12 +46943,12 @@ index 0000000000000000000000000000000000000000..4f69de8fea4d0482e0b37e097a5fb29a
 +  const count = await cache.incr('flood:' + uid, 1, {ttl: 60});
 +  if (count > 8) return count === 9 ? reply(busy) : undefined;
 +  if (m.forward_origin) return reply('FORWARDED • ' + help);
-+  if (cmd === '/skgram_order_v1') {
++  if (cmd === '/skgram_order_v1' || cmd === '/skgram_order_v2') {
 +    const data = (m.text || '').split(' ')[1] || '';
-+    if (m.text !== '/skgram_order_v1 ' + data || data.length < 16 || data.length > 3840 ||
++    if (m.text !== cmd + ' ' + data || data.length < 16 || data.length > 3840 ||
 +        data.length % 8 !== 0 || /[^A-Za-z0-9_-]/.test(data) || !Number.isSafeInteger(m.message_id))
 +      return reply('ORDER_FORMAT');
-+    const key = 'order:v1:' + uid;
++    const key = 'order:v2:' + uid;
 +    const lock = 'lock:' + key;
 +    step('ORDER_LOCK');
 +    if (!await cache.add(lock, m.message_id, {ttl: 30})) return reply(busy);
@@ -46959,10 +46957,8 @@ index 0000000000000000000000000000000000000000..4f69de8fea4d0482e0b37e097a5fb29a
 +      const previous = await kv.get(key, {consistent: true});
 +      if (previous && previous.request >= m.message_id) return;
 +      if (!await cache.add('rate:' + key, true, {ttl: 10})) return reply(busy);
-+      step('ORDER_POST');
-+      const post = await api.sendMessage({...target, text: '#SKgramOrder' + uid + ' ' + data});
-+      if (!post?.message_id) return reply('ORDER_POST');
-+      await kv.set(key, {request:m.message_id, post:post.message_id});
++      step('ORDER_SAVE');
++      await kv.set(key, {request:m.message_id, data});
 +      step('ORDER_REPLY');
 +      return await reply(t('Порядок подарунків оновлено у SKgram.',
 +        'Порядок подарков обновлён в SKgram.', 'Gift order updated in SKgram.'));
@@ -47068,10 +47064,10 @@ index 0000000000000000000000000000000000000000..4f69de8fea4d0482e0b37e097a5fb29a
 +}
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/GiftOrder.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/GiftOrder.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..5f144568c5f8b7bd5a8e9d6fc957a24b775c8152
+index 0000000000000000000000000000000000000000..dd9034cda346e81bf66739d9b713cab6558392a1
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/GiftOrder.java
-@@ -0,0 +1,108 @@
+@@ -0,0 +1,129 @@
 +package org.telegram.ui.Wallet;
 +
 +import java.util.*;
@@ -47131,35 +47127,56 @@ index 0000000000000000000000000000000000000000..5f144568c5f8b7bd5a8e9d6fc957a24b
 +    }
 +
 +    public interface Result { void accept(int post, String data); }
++    private static final Map<Integer,Relay> relays = new HashMap<>();
++    private static final class Relay {
++        long viewer, until;
++        CardPost.Target target;
++    }
++    private static void relay(int account,long viewer,CardPost.Destination done) {
++        Relay old=relays.get(account);
++        if (old!=null && old.viewer==viewer && android.os.SystemClock.elapsedRealtime()<old.until) {
++            done.accept(old.target);
++            return;
++        }
++        CardPost.destination(account,target -> {
++            if (target==null || viewer!=UserConfig.getInstance(account).getClientUserId()) return;
++            Relay next=new Relay();
++            next.viewer=viewer;
++            next.until=android.os.SystemClock.elapsedRealtime()+300000L;
++            next.target=target;
++            relays.put(account,next);
++            done.accept(target);
++        });
++    }
++
 +    public static void read(int account,long owner,Result result) {
 +        long viewer = UserConfig.getInstance(account).getClientUserId();
-+        String tag = "#SKgramOrder" + owner;
-+        CardPost.resolve(account,false,chat -> {
-+            if (chat==null || viewer!=UserConfig.getInstance(account).getClientUserId()) return;
-+            CardPost.Page scan = page -> {
-+                if (page==null || viewer!=UserConfig.getInstance(account).getClientUserId()) return;
-+                int best=0;
-+                String data="";
-+                for (TLRPC.Message m:page.messages) {
-+                    if (m.peer_id==null || m.peer_id.channel_id!=chat.id || m.id<=best ||
-+                        m.message==null || !m.message.startsWith(tag+" ")) continue;
-+                    String s=m.message.substring(tag.length()+1);
-+                    if (s.length()>=16 && s.length()<=MAX*8 && s.length()%8==0 && s.matches("[A-Za-z0-9_-]+")) {
-+                        best=m.id;
-+                        data=s;
-+                    }
++        if (owner<=0 || viewer<=0) return;
++        relay(account,viewer,target -> {
++            TLRPC.TL_messages_getInlineBotResults req = new TLRPC.TL_messages_getInlineBotResults();
++            req.bot = MessagesController.getInstance(account).getInputUser(target.bot.id);
++            req.peer = new TLRPC.TL_inputPeerEmpty();
++            req.query = "skorder2 " + owner;
++            req.offset = "";
++            ConnectionsManager.getInstance(account).sendRequest(req,(answer,error)->{
++                if (!(answer instanceof TLRPC.messages_BotResults)) return;
++                for (TLRPC.BotInlineResult row:((TLRPC.messages_BotResults)answer).results) {
++                    if (!(row.send_message instanceof TLRPC.TL_botInlineMessageText)) continue;
++                    String value=row.send_message.message;
++                    if (value==null || value.length()>3900) continue;
++                    String[] parts=value.split(" ",-1);
++                    if (parts.length!=4 || !"skorder2".equals(parts[0]) ||
++                            !Long.toString(owner).equals(parts[1]) || !parts[2].matches("[1-9][0-9]{0,9}")) continue;
++                    long version=Long.parseLong(parts[2]);
++                    String data=parts[3];
++                    if (version>Integer.MAX_VALUE || data.length()<16 || data.length()>8*MAX ||
++                            data.length()%8!=0 || !data.matches("[A-Za-z0-9_-]+")) continue;
++                    AndroidUtilities.runOnUIThread(()->{
++                        if (viewer==UserConfig.getInstance(account).getClientUserId())
++                            result.accept((int)version,data);
++                    });
++                    return;
 +                }
-+                if (best>0) result.accept(best,data);
-+            };
-+            CardPost.recent(account,chat,32,scan);
-+            TLRPC.TL_messages_search q=new TLRPC.TL_messages_search();
-+            q.peer=MessagesController.getInputPeer(chat);
-+            q.q=tag;
-+            q.filter=new TLRPC.TL_inputMessagesFilterEmpty();
-+            q.limit=8;
-+            ConnectionsManager.getInstance(account).sendRequest(q,(r,e)->{
-+                if (r instanceof TLRPC.messages_Messages)
-+                    AndroidUtilities.runOnUIThread(()->scan.accept((TLRPC.messages_Messages)r));
 +            });
 +        });
 +    }
@@ -47172,11 +47189,38 @@ index 0000000000000000000000000000000000000000..5f144568c5f8b7bd5a8e9d6fc957a24b
 +            }
 +            TLRPC.TL_messages_sendMessage req=new TLRPC.TL_messages_sendMessage();
 +            req.peer=MessagesController.getInputPeer(target.bot);
-+            req.message="/skgram_order_v1 "+data;
++            req.message="/skgram_order_v2 "+data;
 +            req.random_id=org.telegram.messenger.Utilities.random.nextLong();
 +            req.silent=true;
 +            ConnectionsManager.getInstance(account).sendRequest(req,(r,e)->
 +                AndroidUtilities.runOnUIThread(e!=null || r==null ? failed : sent));
 +        });
 +    }
++}
+diff --git a/tgcloud/handlers/inline_query.js b/tgcloud/handlers/inline_query.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..e84e6fa091ea55ae90e163581ac3f94708218eba
+--- /dev/null
++++ b/tgcloud/handlers/inline_query.js
+@@ -0,0 +1,21 @@
++// BotFather > Serverless > Handlers > inline_query. Enable /setinline.
++import { api, kv } from 'sdk';
++
++export default async function (q) {
++  if (!q?.id || !q.from?.id || q.from.is_bot) return;
++  const match = /^skorder2 ([1-9][0-9]{0,15})$/.exec(q.query || '');
++  const results = [];
++  if (match && !q.offset && Number.isSafeInteger(Number(match[1]))) {
++    const owner = match[1];
++    const entry = await kv.get('order:v2:' + owner, {consistent:true});
++    if (entry && Number.isSafeInteger(entry.request) && entry.request > 0 &&
++        typeof entry.data === 'string' && entry.data.length >= 16 &&
++        entry.data.length <= 3840 && entry.data.length % 8 === 0 &&
++        !/[^A-Za-z0-9_-]/.test(entry.data)) {
++      results.push({type:'article', id:'order-' + owner + '-' + entry.request,
++        title:'SKgram · Gift order',
++        input_message_content:{message_text:'skorder2 ' + owner + ' ' + entry.request + ' ' + entry.data}});
++    }
++  }
++  return api.answerInlineQuery({inline_query_id:q.id, results, cache_time:0, is_personal:true});
 +}

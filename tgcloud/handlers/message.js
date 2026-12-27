@@ -30,7 +30,7 @@ function isCard(bytes) {
   return false;
 }
 
-const version = 'SKgram v22';
+const version = 'SKgram v23';
 const code = e => e?.code || e?.error_code || 'SDK';
 
 export default async function (m) {
@@ -81,12 +81,12 @@ async function processCard(m, uid, target, t, reply, cmd, help, step) {
   const count = await cache.incr('flood:' + uid, 1, {ttl: 60});
   if (count > 8) return count === 9 ? reply(busy) : undefined;
   if (m.forward_origin) return reply('FORWARDED • ' + help);
-  if (cmd === '/skgram_order_v1') {
+  if (cmd === '/skgram_order_v1' || cmd === '/skgram_order_v2') {
     const data = (m.text || '').split(' ')[1] || '';
-    if (m.text !== '/skgram_order_v1 ' + data || data.length < 16 || data.length > 3840 ||
+    if (m.text !== cmd + ' ' + data || data.length < 16 || data.length > 3840 ||
         data.length % 8 !== 0 || /[^A-Za-z0-9_-]/.test(data) || !Number.isSafeInteger(m.message_id))
       return reply('ORDER_FORMAT');
-    const key = 'order:v1:' + uid;
+    const key = 'order:v2:' + uid;
     const lock = 'lock:' + key;
     step('ORDER_LOCK');
     if (!await cache.add(lock, m.message_id, {ttl: 30})) return reply(busy);
@@ -95,10 +95,8 @@ async function processCard(m, uid, target, t, reply, cmd, help, step) {
       const previous = await kv.get(key, {consistent: true});
       if (previous && previous.request >= m.message_id) return;
       if (!await cache.add('rate:' + key, true, {ttl: 10})) return reply(busy);
-      step('ORDER_POST');
-      const post = await api.sendMessage({...target, text: '#SKgramOrder' + uid + ' ' + data});
-      if (!post?.message_id) return reply('ORDER_POST');
-      await kv.set(key, {request:m.message_id, post:post.message_id});
+      step('ORDER_SAVE');
+      await kv.set(key, {request:m.message_id, data});
       step('ORDER_REPLY');
       return await reply(t('Порядок подарунків оновлено у SKgram.',
         'Порядок подарков обновлён в SKgram.', 'Gift order updated in SKgram.'));
