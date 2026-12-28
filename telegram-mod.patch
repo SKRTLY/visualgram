@@ -17656,7 +17656,7 @@ index 4d611fbd42e97cc2b7e3b4e0bca5918beaf6c724..3edd5a29a61559c328b8bd053630d4ef
                  }
                  if (item.collapsed) { // checkable
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Gifts/ProfileGiftsContainer.java b/TMessagesProj/src/main/java/org/telegram/ui/Gifts/ProfileGiftsContainer.java
-index 6d54093773f44d548b92ff231b72c63cea707851..bfc885e475a68fa20534c88ec2fee3eb6a331f85 100644
+index 6d54093773f44d548b92ff231b72c63cea707851..30ab917ac50e7a2e9b694cacce9a4703e4a83d29 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Gifts/ProfileGiftsContainer.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Gifts/ProfileGiftsContainer.java
 @@ -65,6 +65,8 @@ import org.telegram.messenger.MessagesController;
@@ -17677,6 +17677,15 @@ index 6d54093773f44d548b92ff231b72c63cea707851..bfc885e475a68fa20534c88ec2fee3eb
  import org.telegram.ui.Stars.StarsController;
  import org.telegram.ui.Stories.recorder.ButtonWithCounterView;
  
+@@ -312,7 +316,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+             itemAnimator.setSupportsChangeAnimations(false);
+             itemAnimator.setDelayAnimations(false);
+             itemAnimator.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
+-            itemAnimator.setDurations(350);
++            itemAnimator.setDurations(180);
+             listView.setItemAnimator(itemAnimator);
+ 
+             reorder = new ItemTouchHelper(new ItemTouchHelper.Callback() {
 @@ -329,6 +333,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
  
                  private boolean canReorder(TL_stars.SavedStarGift gift) {
@@ -17685,27 +17694,44 @@ index 6d54093773f44d548b92ff231b72c63cea707851..bfc885e475a68fa20534c88ec2fee3eb
                      if (list == parent.list) {
                          return gift != null && gift.pinned_to_top;
                      } else {
-@@ -365,6 +370,15 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+@@ -365,19 +370,23 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
                      }
                      final int fromPosition = viewHolder.getAdapterPosition();
                      final int toPosition = target.getAdapterPosition();
+-                    final int fromIndex = list.gifts.indexOf(getSavedGift(viewHolder));
+-                    final int toIndex = list.gifts.indexOf(getSavedGift(target));
+-                    if (fromIndex < 0 || toIndex < 0) {
+-                        return false;
+-                    }
+-                    if (isCollection) {
++                    // A single spacer precedes the gifts in fillItems.
++                    int fromIndex = fromPosition - 1, toIndex = toPosition - 1;
++                    ArrayList<TL_stars.SavedStarGift> data = draft != null ? draft : list.gifts;
++                    if (fromIndex < 0 || toIndex < 0 || fromIndex == toIndex ||
++                            fromIndex >= data.size() || toIndex >= data.size() ||
++                            data.get(fromIndex) != getSavedGift(viewHolder) ||
++                            data.get(toIndex) != getSavedGift(target)) return false;
 +                    if (draft != null) {
-+                        int from = draft.indexOf(getSavedGift(viewHolder));
-+                        int to = draft.indexOf(getSavedGift(target));
-+                        if (from < 0 || to < 0 || fromPosition < 0 || toPosition < 0) return false;
-+                        draft.add(to, draft.remove(from));
-+                        listView.adapter.notifyItemMoved(fromPosition, toPosition);
-+                        listView.adapter.updateWithoutNotify();
-+                        return true;
-+                    }
-                     final int fromIndex = list.gifts.indexOf(getSavedGift(viewHolder));
-                     final int toIndex = list.gifts.indexOf(getSavedGift(target));
-                     if (fromIndex < 0 || toIndex < 0) {
-@@ -419,8 +433,17 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
++                        draft.add(toIndex, draft.remove(fromIndex));
++                    } else if (isCollection) {
+                         list.reorder(fromIndex, toIndex);
+                         parent.collections.updateIcon(list.collectionId);
+                     } else {
+                         list.reorderPinned(fromIndex, toIndex);
+                     }
+-                    listView.adapter.notifyItemMoved(fromPosition, toPosition);
+-                    listView.adapter.updateWithoutNotify();
++                    listView.adapter.moveGridItem(fromPosition, toPosition);
++                    if (draft != null) return true;
+                     if (isCollection) {
+                         parent.fillTabs(true);
+                     }
+@@ -419,12 +428,23 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
          }
  
          public void bind(boolean isCollection, StarsController.GiftsList list) {
-+            if (this.list != list) {
++            boolean changedList = this.list != list || this.isCollection != isCollection;
++            if (changedList) {
 +                draft = null;
 +                preparing = false;
 +                reordering = false;
@@ -17715,16 +17741,24 @@ index 6d54093773f44d548b92ff231b72c63cea707851..bfc885e475a68fa20534c88ec2fee3eb
 +            }
              this.isCollection = isCollection;
              this.list = list;
-+            if (isAttachedToWindow()) { removeCallbacks(pollOrder); post(pollOrder); }
-             if (list != null) {
-                 list.load();
+-            if (list != null) {
+-                list.load();
++            if (changedList && isAttachedToWindow()) {
++                removeCallbacks(pollOrder);
++                postDelayed(pollOrder, 350);
              }
-@@ -463,19 +486,38 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+-            update(false);
++            if (list != null && list.gifts.isEmpty()) list.load();
++            if (changedList) update(false);
+             if (emptyView2Layout != null) {
+                 emptyView2Layout.setVisibility(parent.collections.isMine() ? View.VISIBLE : View.GONE);
+             }
+@@ -463,19 +483,42 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
          protected void onAttachedToWindow() {
              super.onAttachedToWindow();
              NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.starUserGiftsLoaded);
 +            ModWrap.addListener(modWrapListener);
-+            post(pollOrder);
++            postDelayed(pollOrder, 350);
 +            if (modWrapVersion != ModWrap.version()) {
 +                // a gift was opened or wrapped while the page was away
 +                modWrapListener.run();
@@ -17753,19 +17787,23 @@ index 6d54093773f44d548b92ff231b72c63cea707851..bfc885e475a68fa20534c88ec2fee3eb
              if (id == NotificationCenter.starUserGiftsLoaded) {
                  if (args[1] != list)
                      return;
-+                if (draft != null && !list.gifts.containsAll(draft)) discardReordering();
++                if (draft != null) {
++                    if (new java.util.HashSet<>(list.gifts).containsAll(draft)) return;
++                    discardReordering();
++                }
 +                loadOrderPage();
++                if (draft != null) return;
  
                  update(true);
                  if (list != null && isAttachedToWindow() && (!listView.canScrollVertically(1) || isLoadingVisible())) {
-@@ -590,13 +632,102 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+@@ -590,13 +633,104 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
              return false;
          }
  
 +        private ArrayList<TL_stars.SavedStarGift> draft;
 +        private String sharedOrder = "";
 +        private int orderPost, orderEpoch;
-+        private boolean preparing;
++        private boolean preparing, tabsPending;
 +
 +        private long orderOwner() {
 +            return parent.dialogId == 0 ? UserConfig.getInstance(currentAccount).getClientUserId() : parent.dialogId;
@@ -17781,9 +17819,13 @@ index 6d54093773f44d548b92ff231b72c63cea707851..bfc885e475a68fa20534c88ec2fee3eb
 +            GiftOrder.read(currentAccount, orderOwner(), (post, data) -> {
 +                if (epoch != orderEpoch || post <= orderPost || !isAttachedToWindow()) return;
 +                orderPost = post;
-+                sharedOrder = data;
-+                loadOrderPage();
-+                if (!reordering) update(false);
++                String next = "0000000000000000".equals(data) ? "" : data;
++                if (next.equals(sharedOrder)) return;
++                sharedOrder = next;
++                if (!reordering) {
++                    loadOrderPage();
++                    if (!reordering && !list.hasFilters()) update(true);
++                }
 +            });
 +        }
 +
@@ -17822,7 +17864,6 @@ index 6d54093773f44d548b92ff231b72c63cea707851..bfc885e475a68fa20534c88ec2fee3eb
 +                return;
 +            }
 +            draft = items;
-+            update(false);
 +            setReordering(true);
 +        }
 +
@@ -17832,7 +17873,6 @@ index 6d54093773f44d548b92ff231b72c63cea707851..bfc885e475a68fa20534c88ec2fee3eb
 +            draft = null;
 +            reorderSnapshot = null;
 +            setReordering(false);
-+            update(false);
 +            if (!changed) return;
 +            long owner = orderOwner();
 +            String data = GiftOrder.encode(items);
@@ -17855,14 +17895,22 @@ index 6d54093773f44d548b92ff231b72c63cea707851..bfc885e475a68fa20534c88ec2fee3eb
          private void setReordering(boolean reordering) {
              if (this.reordering == reordering) return;
              this.reordering = reordering;
-+            if (draft == null && !sharedOrder.isEmpty()) update(false);
++
              if (reordering) {
 -                reorderSnapshot = list != null ? list.getOrderSnapshot() : null;
 +                reorderSnapshot = draft != null ? new ArrayList<>(draft) : list != null ? list.getOrderSnapshot() : null;
              }
              parent.updatedReordering(parent.isReordering());
              for (int i = 0; i < listView.getChildCount(); ++i) {
-@@ -612,6 +743,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+@@ -606,12 +740,14 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+                 }
+             }
+             if (listView.adapter != null) {
+-                listView.adapter.updateWithoutNotify();
++                if (!isCollection) update(true);
++                else listView.adapter.updateWithoutNotify();
+             }
+         }
  
          public void resetReordering() {
              if (!reordering) return;
@@ -17870,7 +17918,7 @@ index 6d54093773f44d548b92ff231b72c63cea707851..bfc885e475a68fa20534c88ec2fee3eb
              if (list != null) {
                  list.sendReorder(reorderSnapshot);
              }
-@@ -620,12 +752,14 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+@@ -620,12 +756,14 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
          }
  
          public boolean hasReorderChanges() {
@@ -17885,7 +17933,7 @@ index 6d54093773f44d548b92ff231b72c63cea707851..bfc885e475a68fa20534c88ec2fee3eb
              if (list != null && list.isOrderChanged(reorderSnapshot)) {
                  list.restoreOrder(reorderSnapshot);
                  if (isCollection) {
-@@ -697,11 +831,11 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+@@ -697,11 +835,11 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
              final int spanCount = Math.max(1, list == null || list.totalCount == 0 ? 3 : Math.min(3, list.totalCount));
              if (list != null) {
                  int spanCountLeft = 3;
@@ -17902,7 +17950,23 @@ index 6d54093773f44d548b92ff231b72c63cea707851..bfc885e475a68fa20534c88ec2fee3eb
                      spanCountLeft--;
                      if (spanCountLeft == 0) {
                          spanCountLeft = 3;
-@@ -749,7 +883,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+@@ -738,9 +876,12 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+                 });
+             }
+ 
+-            if (parent != null) {
+-                parent.updateTabsY();
+-                parent.post(parent::updateTabsY);
++            if (parent != null && !tabsPending) {
++                tabsPending = true;
++                parent.postOnAnimation(() -> {
++                    tabsPending = false;
++                    parent.updateTabsY();
++                });
+             }
+         }
+ 
+@@ -749,7 +890,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
              if (item.object instanceof TL_stars.SavedStarGift) {
                  final TL_stars.SavedStarGift userGift = (TL_stars.SavedStarGift) item.object;
                  if (reordering) {
@@ -17911,7 +17975,7 @@ index 6d54093773f44d548b92ff231b72c63cea707851..bfc885e475a68fa20534c88ec2fee3eb
                      if (!(userGift.gift instanceof TL_stars.TL_starGiftUnique)) {
                          return;
                      }
-@@ -771,40 +905,55 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+@@ -771,40 +912,55 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
                          listView.scrollToPosition(0);
                      }
                  } else {
@@ -17993,7 +18057,7 @@ index 6d54093773f44d548b92ff231b72c63cea707851..bfc885e475a68fa20534c88ec2fee3eb
                  final ItemOptions o = ItemOptions.makeOptions(parent.fragment, view, true);
                  parent.currentMenu = o;
                  if (parent.collections.isMine() && (isCollection || parent.collections.getCollections().size() > 0 || true)) {
-@@ -910,6 +1059,13 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+@@ -910,6 +1066,13 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
                      });
                      o.addGap();
                  }
@@ -18007,6 +18071,22 @@ index 6d54093773f44d548b92ff231b72c63cea707851..bfc885e475a68fa20534c88ec2fee3eb
                  if (savedStarGift.gift instanceof TL_stars.TL_starGiftUnique) {
                      if (parent.canReorder() && !isCollection && (!savedStarGift.unsaved || !savedStarGift.pinned_to_top)) {
                          o.add(savedStarGift.pinned_to_top ? R.drawable.msg_unpin : R.drawable.msg_pin, savedStarGift.pinned_to_top ? getString(R.string.Gift2Unpin) : getString(R.string.Gift2Pin), () -> {
+@@ -1784,13 +1947,13 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.updateInterfaces);
+         final Page currentPage = getCurrentPage();
+         if (currentPage != null) {
+-            currentPage.update(false);
++            currentPage.update(true);
+         }
+         fillTabs(false);
+         updateTabsShown(false);
+         if (list != null) {
+             list.shown = true;
+-            list.load();
++            if (list.gifts.isEmpty()) list.load();
+         }
+         if (collections != null) {
+             collections.shown = true;
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Gifts/SendGiftSheet.java b/TMessagesProj/src/main/java/org/telegram/ui/Gifts/SendGiftSheet.java
 index 67d6d6a571fd3cdccd296552b5f124bbf0757e01..c0b4ba73f00308739bc30459ed3e2bee4c58e730 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Gifts/SendGiftSheet.java
@@ -46856,10 +46936,10 @@ index bc4d48b39edea0344b0d2d5595c0dca91e256a87..998b6c148d72cb52b81af22aac59b142
  RELEASE_KEY_ALIAS=androidkey
 diff --git a/tgcloud/handlers/message.js b/tgcloud/handlers/message.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..238c01ba926891d333560cb76f9b19233287b0d7
+index 0000000000000000000000000000000000000000..41b4f3ca1c7d424e90dbc143ee29325b664928e0
 --- /dev/null
 +++ b/tgcloud/handlers/message.js
-@@ -0,0 +1,202 @@
+@@ -0,0 +1,211 @@
 +// BotFather > Serverless > Handlers > message. Use a dedicated bot.
 +// Grant only Post Messages in the channel. The channel creator sends /connect once.
 +import { api, cache, kv, InputFile } from 'sdk';
@@ -46892,7 +46972,7 @@ index 0000000000000000000000000000000000000000..238c01ba926891d333560cb76f9b1923
 +  return false;
 +}
 +
-+const version = 'SKgram v23';
++const version = 'SKgram v24';
 +const code = e => e?.code || e?.error_code || 'SDK';
 +
 +export default async function (m) {
@@ -46943,10 +47023,11 @@ index 0000000000000000000000000000000000000000..238c01ba926891d333560cb76f9b1923
 +  const count = await cache.incr('flood:' + uid, 1, {ttl: 60});
 +  if (count > 8) return count === 9 ? reply(busy) : undefined;
 +  if (m.forward_origin) return reply('FORWARDED • ' + help);
-+  if (cmd === '/skgram_order_v1' || cmd === '/skgram_order_v2') {
++  const clean = cmd === '/clean' && /^\/clean(?:@[a-zA-Z0-9_]+)?$/i.test((m.text || '').trim());
++  if (clean || cmd === '/skgram_order_v1' || cmd === '/skgram_order_v2') {
 +    const data = (m.text || '').split(' ')[1] || '';
-+    if (m.text !== cmd + ' ' + data || data.length < 16 || data.length > 3840 ||
-+        data.length % 8 !== 0 || /[^A-Za-z0-9_-]/.test(data) || !Number.isSafeInteger(m.message_id))
++    if (!Number.isSafeInteger(m.message_id) || m.message_id <= 0 || (!clean && (m.text !== cmd + ' ' + data || data.length < 16 || data.length > 3840 ||
++        data.length % 8 !== 0 || /[^A-Za-z0-9_-]/.test(data))))
 +      return reply('ORDER_FORMAT');
 +    const key = 'order:v2:' + uid;
 +    const lock = 'lock:' + key;
@@ -46956,7 +47037,15 @@ index 0000000000000000000000000000000000000000..238c01ba926891d333560cb76f9b1923
 +      step('ORDER_STATE');
 +      const previous = await kv.get(key, {consistent: true});
 +      if (previous && previous.request >= m.message_id) return;
-+      if (!await cache.add('rate:' + key, true, {ttl: 10})) return reply(busy);
++      if (!clean && !await cache.add('rate:' + key, true, {ttl: 10})) return reply(busy);
++      if (clean) {
++        step('ORDER_CLEAN');
++        // Versioned reset. Old v23 clients also render this as native order.
++        await kv.set(key, {request:m.message_id, data:'0000000000000000'});
++        return await reply(t('Порядок подарунків скинуто. SKgram покаже їх у порядку Telegram.',
++          'Порядок подарков сброшен. SKgram покажет их в порядке Telegram.',
++          'Gift order reset. SKgram will use the Telegram order.'));
++      }
 +      step('ORDER_SAVE');
 +      await kv.set(key, {request:m.message_id, data});
 +      step('ORDER_REPLY');
@@ -47064,10 +47153,10 @@ index 0000000000000000000000000000000000000000..238c01ba926891d333560cb76f9b1923
 +}
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/GiftOrder.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/GiftOrder.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..dd9034cda346e81bf66739d9b713cab6558392a1
+index 0000000000000000000000000000000000000000..449e8598d234b66b359b92acfb8eb3941cdb0ff8
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/GiftOrder.java
-@@ -0,0 +1,129 @@
+@@ -0,0 +1,142 @@
 +package org.telegram.ui.Wallet;
 +
 +import java.util.*;
@@ -47088,11 +47177,24 @@ index 0000000000000000000000000000000000000000..dd9034cda346e81bf66739d9b713cab6
 +    }
 +
 +    // msg_id and saved_id may be unavailable to other viewers.
++    private static final Map<SavedStarGift,Key> keys = new WeakHashMap<>();
++    private static final class Key {
++        long id;
++        int date;
++        String token;
++    }
 +    private static String key(SavedStarGift g) {
++        Key old=keys.get(g);
++        if (old!=null && old.id==g.gift.id && old.date==g.date) return old.token;
 +        try {
 +            byte[] bytes = ByteBuffer.allocate(12).putLong(g.gift.id).putInt(g.date).array();
 +            byte[] digest = MessageDigest.getInstance("SHA-256").digest(bytes);
-+            return android.util.Base64.encodeToString(digest,0,6,11);
++            Key k=new Key();
++            k.id=g.gift.id;
++            k.date=g.date;
++            k.token=android.util.Base64.encodeToString(digest,0,6,11);
++            keys.put(g,k);
++            return k.token;
 +        } catch (java.security.NoSuchAlgorithmException e) {
 +            throw new IllegalStateException(e);
 +        }
@@ -47224,3 +47326,41 @@ index 0000000000000000000000000000000000000000..e84e6fa091ea55ae90e163581ac3f947
 +  }
 +  return api.answerInlineQuery({inline_query_id:q.id, results, cache_time:0, is_personal:true});
 +}
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/UniversalAdapter.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/UniversalAdapter.java
+index 229d06fe8f10b4750a8c3a7e81f28a97326b868f..400de967a5a1891041fd6bb05a942dbe3bce8d3c 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Components/UniversalAdapter.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/UniversalAdapter.java
+@@ -233,6 +233,12 @@ public class UniversalAdapter extends AdapterWithDiffUtils {
+ 
+     private int orderChangedId;
+     private boolean orderChanged;
++    // Preserve cell animation state for moves within the same grid.
++    public void moveGridItem(int from, int to) {
++        items.add(to, items.remove(from));
++        notifyItemMoved(from, to);
++    }
++
+     public void swapElements(int fromPosition, int toPosition) {
+         if (onReordered == null) return;
+         int fromPositionReorderId = getReorderSectionId(fromPosition);
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarsController.java b/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarsController.java
+index f5cb36f8cd3ca3eaba1542afc5e60467afd7e7f8..41aa816b7f7340b1cdf4eba44ac1e8dfbd6de13b 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarsController.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Stars/StarsController.java
+@@ -3979,14 +3979,9 @@ public class StarsController {
+         }
+ 
+         public void reorder(int fromPosition, int toPosition) {
+-            fromPosition = Utilities.clamp(fromPosition, gifts.size() - 1, 0);
+-            if (fromPosition < 0 || fromPosition >= gifts.size()) return;
+-
++            if (fromPosition < 0 || fromPosition >= gifts.size() ||
++                    toPosition < 0 || toPosition >= gifts.size() || fromPosition == toPosition) return;
+             final TL_stars.SavedStarGift g = gifts.remove(fromPosition);
+-
+-            toPosition = Utilities.clamp(toPosition, gifts.size() - 1, 0);
+-            if (toPosition < 0 || toPosition >= gifts.size()) return;
+-
+             gifts.add(toPosition, g);
+         }
+ 

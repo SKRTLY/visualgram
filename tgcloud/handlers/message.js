@@ -30,7 +30,7 @@ function isCard(bytes) {
   return false;
 }
 
-const version = 'SKgram v23';
+const version = 'SKgram v24';
 const code = e => e?.code || e?.error_code || 'SDK';
 
 export default async function (m) {
@@ -81,10 +81,11 @@ async function processCard(m, uid, target, t, reply, cmd, help, step) {
   const count = await cache.incr('flood:' + uid, 1, {ttl: 60});
   if (count > 8) return count === 9 ? reply(busy) : undefined;
   if (m.forward_origin) return reply('FORWARDED • ' + help);
-  if (cmd === '/skgram_order_v1' || cmd === '/skgram_order_v2') {
+  const clean = cmd === '/clean' && /^\/clean(?:@[a-zA-Z0-9_]+)?$/i.test((m.text || '').trim());
+  if (clean || cmd === '/skgram_order_v1' || cmd === '/skgram_order_v2') {
     const data = (m.text || '').split(' ')[1] || '';
-    if (m.text !== cmd + ' ' + data || data.length < 16 || data.length > 3840 ||
-        data.length % 8 !== 0 || /[^A-Za-z0-9_-]/.test(data) || !Number.isSafeInteger(m.message_id))
+    if (!Number.isSafeInteger(m.message_id) || m.message_id <= 0 || (!clean && (m.text !== cmd + ' ' + data || data.length < 16 || data.length > 3840 ||
+        data.length % 8 !== 0 || /[^A-Za-z0-9_-]/.test(data))))
       return reply('ORDER_FORMAT');
     const key = 'order:v2:' + uid;
     const lock = 'lock:' + key;
@@ -94,7 +95,15 @@ async function processCard(m, uid, target, t, reply, cmd, help, step) {
       step('ORDER_STATE');
       const previous = await kv.get(key, {consistent: true});
       if (previous && previous.request >= m.message_id) return;
-      if (!await cache.add('rate:' + key, true, {ttl: 10})) return reply(busy);
+      if (!clean && !await cache.add('rate:' + key, true, {ttl: 10})) return reply(busy);
+      if (clean) {
+        step('ORDER_CLEAN');
+        // Versioned reset. Old v23 clients also render this as native order.
+        await kv.set(key, {request:m.message_id, data:'0000000000000000'});
+        return await reply(t('Порядок подарунків скинуто. SKgram покаже їх у порядку Telegram.',
+          'Порядок подарков сброшен. SKgram покажет их в порядке Telegram.',
+          'Gift order reset. SKgram will use the Telegram order.'));
+      }
       step('ORDER_SAVE');
       await kv.set(key, {request:m.message_id, data});
       step('ORDER_REPLY');
