@@ -665,10 +665,10 @@ index 9cdc6070088a95e21fd5b56353859dbcf0b8f700..dbfbaee7a2d3dd4c505f6708c305d5b6
      public long originalDuration;
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/mod/LiveWallpaperView.java b/TMessagesProj/src/main/java/org/telegram/messenger/mod/LiveWallpaperView.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..16f719c901fa245d99ca65bcd946d5430725efc6
+index 0000000000000000000000000000000000000000..49fb161fc0dc2aa9d220ddfdead4238ed22f8a10
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/mod/LiveWallpaperView.java
-@@ -0,0 +1,317 @@
+@@ -0,0 +1,330 @@
 +package org.telegram.messenger.mod;
 +
 +import android.content.Context;
@@ -850,6 +850,19 @@ index 0000000000000000000000000000000000000000..16f719c901fa245d99ca65bcd946d543
 +    }
 +
 +    // ---- state ------------------------------------------------------------------------------
++
++    public static LiveWallpaperView findBehind(android.view.View child) {
++        for (android.view.ViewParent parent = child.getParent(); parent != null; parent = parent.getParent()) {
++            if (parent instanceof android.view.ViewGroup) {
++                android.view.ViewGroup group = (android.view.ViewGroup) parent;
++                for (int i=0; i<group.getChildCount(); i++) {
++                    if (group.getChildAt(i) instanceof LiveWallpaperView)
++                        return (LiveWallpaperView) group.getChildAt(i);
++                }
++            }
++        }
++        return null;
++    }
 +
 +    /**
 +     * Shows or hides the wallpaper according to the current settings and reloads the video when the
@@ -7444,10 +7457,10 @@ index 0000000000000000000000000000000000000000..25f13e2dd349da680be93b7468649b5d
 +}
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/mod/ModProfileTheme.java b/TMessagesProj/src/main/java/org/telegram/messenger/mod/ModProfileTheme.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..77f48cd52cf6f15397937dde3f3c8cdaac19ac6a
+index 0000000000000000000000000000000000000000..8c470662201135a27e04e0f083b2d1dc9ddc7f8e
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/mod/ModProfileTheme.java
-@@ -0,0 +1,189 @@
+@@ -0,0 +1,193 @@
 +package org.telegram.messenger.mod;
 +
 +import android.graphics.Color;
@@ -7533,6 +7546,10 @@ index 0000000000000000000000000000000000000000..77f48cd52cf6f15397937dde3f3c8cda
 +        // the glass panel with the tabs (Posts, Gifts, ...) takes the color of the page, not the dark default
 +        colors.put(Theme.key_glass_targetMainTopPanel, card);
 +        colors.put(Theme.key_glass_targetMainTabs, card);
++        colors.put(Theme.key_profile_tabText, 0xDDFFFFFF);
++        colors.put(Theme.key_profile_tabSelectedText, white);
++        colors.put(Theme.key_profile_tabSelectedLine, ACCENT);
++        colors.put(Theme.key_profile_tabSelector, 0x2AFFFFFF);
 +        colors.put(Theme.key_windowBackgroundGrayShadow, 0);
 +
 +        colors.put(Theme.key_windowBackgroundWhiteBlackText, white);
@@ -12213,7 +12230,7 @@ index b496407310a7d5dcfa6deb53fce561075d549d20..789f640032ae498bcb5ccf02d13bbaba
  			}
  			items.add(UItem.asShadow(null));
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatActionCell.java b/TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatActionCell.java
-index 270ccb70352deaab0faa7d62374c3250e06778f2..9a23fe775b7c1960cee95229dd8573fd34c665f3 100644
+index 270ccb70352deaab0faa7d62374c3250e06778f2..8d9764a3b2be6e40737b3cb9f870635555612b10 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatActionCell.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatActionCell.java
 @@ -483,6 +483,18 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
@@ -12274,23 +12291,26 @@ index 270ccb70352deaab0faa7d62374c3250e06778f2..9a23fe775b7c1960cee95229dd8573fd
                  if (document != null) {
                      imageReceiver.setAllowStartLottieAnimation(true);
                      if (messageObject.type != MessageObject.TYPE_GIFT_THEME_UPDATE && messageObject.type != MessageObject.TYPE_COMMUNITY_CHANGED && messageObject.type != MessageObject.TYPE_GIFT_OFFER) {
-@@ -1262,6 +1279,7 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
+@@ -1261,7 +1278,9 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
+ 
      @Override
      protected void onDetachedFromWindow() {
++        skWallpaper = null;
          super.onDetachedFromWindow();
 +        org.telegram.messenger.mod.ModWrap.removeListener(modWrapListener);
          attachedToWindow = false;
          DownloadController.getInstance(currentAccount).removeLoadingFileObserver(this);
          imageReceiver.onDetachedFromWindow();
-@@ -1304,6 +1322,7 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
+@@ -1304,6 +1323,8 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
      @Override
      protected void onAttachedToWindow() {
          super.onAttachedToWindow();
++        skWallpaper = org.telegram.messenger.mod.LiveWallpaperView.findBehind(this);
 +        org.telegram.messenger.mod.ModWrap.addListener(modWrapListener);
          attachedToWindow = true;
          imageReceiver.onAttachedToWindow();
          setStarsPaused(false);
-@@ -1670,8 +1689,9 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
+@@ -1670,8 +1691,9 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
                          final int line = textLayout.getLineForVertical((int) y);
                          final int off = textLayout.getOffsetForHorizontal(line, x);
                          final float left = textLayout.getLineLeft(line);
@@ -12302,7 +12322,7 @@ index 270ccb70352deaab0faa7d62374c3250e06778f2..9a23fe775b7c1960cee95229dd8573fd
                              URLSpan[] link = buffer.getSpans(off, off, URLSpan.class);
  
                              if (link.length != 0) {
-@@ -1761,6 +1781,16 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
+@@ -1761,6 +1783,16 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
          } else if (currentMessageObject.messageOwner.action instanceof TLRPC.TL_messageActionStarGift) {
              final TLRPC.TL_messageActionStarGift action = (TLRPC.TL_messageActionStarGift) currentMessageObject.messageOwner.action;
              if (action.forceIn) return;
@@ -12319,7 +12339,7 @@ index 270ccb70352deaab0faa7d62374c3250e06778f2..9a23fe775b7c1960cee95229dd8573fd
  //            StarsIntroActivity.showActionGiftSheet(getContext(), currentAccount, currentMessageObject.getDialogId(), currentMessageObject.isOutOwner(), currentMessageObject.messageOwner.date, currentMessageObject.getId(), action, themeDelegate);
              new StarGiftSheet(getContext(), currentAccount, currentMessageObject.getDialogId(), themeDelegate)
                  .set(currentMessageObject)
-@@ -2278,6 +2308,39 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
+@@ -2278,6 +2310,39 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
  
      private ColoredImageSpan upgradeIconSpan;
  
@@ -12359,7 +12379,7 @@ index 270ccb70352deaab0faa7d62374c3250e06778f2..9a23fe775b7c1960cee95229dd8573fd
      private void buildLayout() {
          giftRectEmpty = false;
  
-@@ -2323,6 +2386,8 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
+@@ -2323,6 +2388,8 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
          } else {
              text = customText;
          }
@@ -12368,7 +12388,7 @@ index 270ccb70352deaab0faa7d62374c3250e06778f2..9a23fe775b7c1960cee95229dd8573fd
          if (currentMessageObject != null && currentMessageObject.isRepostPreview) {
              text = "";
          }
-@@ -2386,7 +2451,7 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
+@@ -2386,7 +2453,7 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
                  if (messageObject.messageOwner.action instanceof TLRPC.TL_messageActionGiftStars) {
                      stars = ((TLRPC.TL_messageActionGiftStars) messageObject.messageOwner.action).stars;
                      createGiftPremiumLayouts(
@@ -12377,7 +12397,7 @@ index 270ccb70352deaab0faa7d62374c3250e06778f2..9a23fe775b7c1960cee95229dd8573fd
                          null,
                          null, AndroidUtilities.replaceTags(currentMessageObject.isOutOwner() ? formatString(R.string.ActionGiftStarsSubtitle, UserObject.getForcedFirstName(user)) : getString(R.string.ActionGiftStarsSubtitleYou)),
                          false, getString(R.string.ActionGiftStarsView),
-@@ -2535,6 +2600,14 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
+@@ -2535,6 +2602,14 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
                              releasedBy = StarGiftSheet.replaceSingleTagToLink(LocaleController.formatString(R.string.Gift2ActionReleasedBy, "@" + username), null);
                          }
                      }
@@ -12392,7 +12412,7 @@ index 270ccb70352deaab0faa7d62374c3250e06778f2..9a23fe775b7c1960cee95229dd8573fd
                      createGiftPremiumLayouts(
                          sb,
                          null,
-@@ -2547,9 +2620,9 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
+@@ -2547,9 +2622,9 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
                              false);
                  } else if (messageObject.messageOwner.action instanceof TLRPC.TL_messageActionGiftTon) {
                      createGiftPremiumLayouts(
@@ -12404,7 +12424,7 @@ index 270ccb70352deaab0faa7d62374c3250e06778f2..9a23fe775b7c1960cee95229dd8573fd
                          false, getString(R.string.ActionGiftStarsView),
                          11, null,
                          giftRectSize,
-@@ -3248,6 +3321,10 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
+@@ -3248,6 +3323,10 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
                  avatarStoryParams.storyId = messageObject.messageOwner.media.id;
                  StoriesUtilities.drawAvatarWithStory(dialogId, canvas, imageReceiver, avatarStoryParams);
               //   imageReceiver.draw(canvas);
@@ -12415,7 +12435,16 @@ index 270ccb70352deaab0faa7d62374c3250e06778f2..9a23fe775b7c1960cee95229dd8573fd
              } else {
                  imageReceiver.draw(canvas);
              }
-@@ -4386,7 +4463,8 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
+@@ -4336,7 +4415,7 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
+     }
+ 
+     public boolean hasGradientService() {
+-        return overrideBackgroundPaint == null && (themeDelegate != null ? themeDelegate.hasGradientService() : Theme.hasGradientService());
++        return !skLightVideo() && overrideBackgroundPaint == null && (themeDelegate != null ? themeDelegate.hasGradientService() : Theme.hasGradientService());
+     }
+ 
+     @Override
+@@ -4386,7 +4465,8 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
              return;
          }
          if (accessibilityText == null) {
@@ -12425,6 +12454,39 @@ index 270ccb70352deaab0faa7d62374c3250e06778f2..9a23fe775b7c1960cee95229dd8573fd
              SpannableStringBuilder sb = new SpannableStringBuilder(text);
              CharacterStyle[] links = sb.getSpans(0, sb.length(), ClickableSpan.class);
              for (CharacterStyle link : links) {
+@@ -4426,7 +4506,32 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
+         return Theme.getColor(key, themeDelegate);
+     }
+ 
++    private org.telegram.messenger.mod.LiveWallpaperView skWallpaper;
++    private Paint skService, skPressed;
++
++    private boolean skLightVideo() {
++        return skWallpaper != null && skWallpaper.getVisibility() == VISIBLE &&
++                overrideBackground < 0 && !Theme.isCurrentThemeDark();
++    }
++
+     protected Paint getThemedPaint(String paintKey) {
++        // Never clear a shared Telegram shader. Only this cell sits over the video.
++        if (skLightVideo()) {
++            if (Theme.key_paint_chatActionBackground.equals(paintKey)) {
++                if (skService == null) {
++                    skService = new Paint(Paint.ANTI_ALIAS_FLAG);
++                    skService.setColor(0xB31A2332);
++                }
++                return skService;
++            }
++            if (Theme.key_paint_chatActionBackgroundSelected.equals(paintKey)) {
++                if (skPressed == null) {
++                    skPressed = new Paint(Paint.ANTI_ALIAS_FLAG);
++                    skPressed.setColor(0xD42D4059);
++                }
++                return skPressed;
++            }
++        }
+         Paint paint = themeDelegate != null ? themeDelegate.getPaint(paintKey) : null;
+         return paint != null ? paint : Theme.getThemePaint(paintKey);
+     }
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatMessageCell.java b/TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatMessageCell.java
 index a96c7d9d9acc0be460f02ea12fa90515d14142a6..670b94a16468b530277c719c669aab52f48dd0a8 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatMessageCell.java
@@ -20513,10 +20575,10 @@ index 0000000000000000000000000000000000000000..1ce8fc6b72caa8b2d346d4ebb440a491
 +}
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Gifts/wrap/WrapOverlay.java b/TMessagesProj/src/main/java/org/telegram/ui/Gifts/wrap/WrapOverlay.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..70fabd5aae0d9bc50c6f0c0133b4fbbd8fa6ae0b
+index 0000000000000000000000000000000000000000..cbb28456019c2039155ca292808c7de8b123e599
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Gifts/wrap/WrapOverlay.java
-@@ -0,0 +1,389 @@
+@@ -0,0 +1,395 @@
 +package org.telegram.ui.Gifts.wrap;
 +
 +import android.app.Activity;
@@ -20838,8 +20900,8 @@ index 0000000000000000000000000000000000000000..70fabd5aae0d9bc50c6f0c0133b4fbbd
 +            }
 +        }
 +        final float k = Math.min(1f, (now - startTime) / 420f);
-+        final float veil = 0.58f * (1f - (1f - k) * (1f - k) * (1f - k)) * master;
-+        canvas.drawColor(Color.argb((int) (255 * veil), 255, 255, 255));
++        final float veil = 0.72f * (1f - (1f - k) * (1f - k) * (1f - k)) * master;
++        canvas.drawColor(Color.argb((int) (255 * veil), 7, 14, 30));
 +        if (scene == null) {
 +            postInvalidateOnAnimation();
 +            return;
@@ -20859,7 +20921,13 @@ index 0000000000000000000000000000000000000000..70fabd5aae0d9bc50c6f0c0133b4fbbd
 +        if (event.getActionMasked() == MotionEvent.ACTION_DOWN && getParent() != null) {
 +            getParent().requestDisallowInterceptTouchEvent(true);
 +        }
-+        scene.onTouch(event.getActionMasked(), event.getX(), event.getY(), SystemClock.uptimeMillis());
++        if (event.getActionMasked() == MotionEvent.ACTION_MOVE) {
++            int n = event.getHistorySize();
++            for (int i = Math.max(0,n-4); i < n; i++) {
++                scene.onTouch(MotionEvent.ACTION_MOVE, event.getHistoricalX(i), event.getHistoricalY(i), event.getHistoricalEventTime(i));
++            }
++        }
++        scene.onTouch(event.getActionMasked(), event.getX(), event.getY(), event.getEventTime());
 +        return true;
 +    }
 +
@@ -20908,10 +20976,10 @@ index 0000000000000000000000000000000000000000..70fabd5aae0d9bc50c6f0c0133b4fbbd
 +}
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Gifts/wrap/WrapScene.java b/TMessagesProj/src/main/java/org/telegram/ui/Gifts/wrap/WrapScene.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..b4350da470612f8f8f8956be18e02e178736e306
+index 0000000000000000000000000000000000000000..4678fa0f1f4441a4ffc1342dfa7b2e73daaa7072
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Gifts/wrap/WrapScene.java
-@@ -0,0 +1,1389 @@
+@@ -0,0 +1,1478 @@
 +package org.telegram.ui.Gifts.wrap;
 +
 +import android.graphics.Bitmap;
@@ -21030,7 +21098,11 @@ index 0000000000000000000000000000000000000000..b4350da470612f8f8f8956be18e02e17
 +    private Bitmap frameBmp;      // scratch card: the frame
 +    private Bitmap noteBmp;       // scratch card: the note in the window
 +    private Bitmap glintBmp;
-+    private Shader glowShader;
++    private Shader glowShader, halo, sheen;
++    private final Paint fx = new Paint(Paint.ANTI_ALIAS_FLAG);
++    private float press, shown, fingerX, fingerY, brushLight;
++    private long lastChip;
++    private final Path paper = new Path();
 +    private Shader raysShader;
 +    private WrapScratch scratch;
 +    private int[] sparkColors;
@@ -21109,7 +21181,7 @@ index 0000000000000000000000000000000000000000..b4350da470612f8f8f8956be18e02e17
 +        h = height;
 +        cx = w / 2f;
 +        cy = h * 0.46f;
-+        cardH = Math.min(h * 0.62f, 440 * dp);
++        cardH = Math.min(w * 1.05f, Math.min(h * 0.62f, 440 * dp));
 +        cardW = cardH * 0.8f;
 +        cardRect.set(cx - cardW / 2f, cy - cardH / 2f, cx + cardW / 2f, cy + cardH / 2f);
 +        if (kind == WrapArt.KIND_ENVELOPE) {
@@ -21129,6 +21201,10 @@ index 0000000000000000000000000000000000000000..b4350da470612f8f8f8956be18e02e17
 +
 +        final int accent = WrapArt.accent(kind, style);
 +        sparkColors = new int[]{accent | 0xFF000000, 0xFFFFB300, 0xFFFF6F91, 0xFF4FC3F7, 0xFF9C6BFF, 0xFF4CD08B};
++        halo = new RadialGradient(0, 0, 1, accent | 0xFF000000, accent & 0xFFFFFF, Shader.TileMode.CLAMP);
++        sheen = new LinearGradient(-1, 0, 1, 0, new int[]{0x00FFFFFF, 0x63FFFFFF, 0x00FFFFFF}, null, Shader.TileMode.CLAMP);
++        WrapArt.bodyRect(boxW, boxH, r2);
++        paper.addRoundRect(r2, boxW * .055f, boxW * .055f, Path.Direction.CW);
 +        glowShader = new RadialGradient(0, 0, boxW * 0.62f, 0xCCFFF2B0, 0x00FFF2B0, Shader.TileMode.CLAMP);
 +        final float rr = Math.max(w, h) * 0.62f;
 +        raysShader = new RadialGradient(cx, cy, rr, 0x66FFB300, 0x00FFB300, Shader.TileMode.CLAMP);
@@ -21535,7 +21611,24 @@ index 0000000000000000000000000000000000000000..b4350da470612f8f8f8956be18e02e17
 +        phaseStart = now;
 +    }
 +
++    private void light(Canvas canvas, Shader shader, float x, float y, float radius, float alpha) {
++        if (alpha < .005f || radius <= 0) return;
++        canvas.save();
++        canvas.translate(x, y);
++        canvas.scale(radius, radius);
++        fx.setShader(shader);
++        fx.setAlpha((int)(255 * clamp01(alpha)));
++        canvas.drawCircle(0, 0, 1, fx);
++        canvas.restore();
++        fx.setShader(null);
++    }
++
 +    private void update(long now, float dt) {
++        final float response = 1f - (float)Math.exp(-18f * dt);
++        boolean held = phase == P_IDLE && touching && envHit.contains(downX, downY);
++        press += ((held ? 1f : 0f) - press) * response;
++        if (scratch != null) shown += (scratch.progress() - shown) * response;
++        brushLight *= (float)Math.exp(-7f * dt);
 +        switch (phase) {
 +            case P_ARRIVE:
 +                if (baked < bakeTotal) {
@@ -21618,7 +21711,7 @@ index 0000000000000000000000000000000000000000..b4350da470612f8f8f8956be18e02e17
 +                oFly = 1700f;
 +                break;
 +        }
-+        oFlyMs = 820f;
++        oFlyMs = 680f;
 +        open = slide = fly = 0f;
 +        host.haptic(0);
 +    }
@@ -21668,8 +21761,11 @@ index 0000000000000000000000000000000000000000..b4350da470612f8f8f8956be18e02e17
 +
 +    private void drawEnvelope(Canvas canvas, long now, boolean idle) {
 +        final float t = (now - t0) / 1000f;
-+        final float bob = idle ? (float) Math.sin(t * 2.2) * 4f * dp : 0f;
-+        final float tilt = idle ? (float) Math.sin(t * 1.4) * 1.3f : 0f;
++        final float settle = idle ? 1f : 1f - clamp01((now - openStart) / 300f);
++        final float bob = settle * (float)Math.sin(t * 2.2) * 4f * dp;
++        final float tilt = settle * (float)Math.sin(t * 1.4) * 1.3f + press * 6f * (downX - cx) / boxW;
++        final float recoil = idle ? 0f : (float)Math.sin(Math.PI * clamp01((now - openStart) / 300f));
++        final float scale = 1f - .055f * press + .035f * recoil;
 +        final float drop = fly * 90f * dp;
 +        final float envAlpha = 1f - fly;
 +        final float ot = idle ? 0f : now - openStart;
@@ -21677,6 +21773,7 @@ index 0000000000000000000000000000000000000000..b4350da470612f8f8f8956be18e02e17
 +        canvas.save();
 +        canvas.translate(cx, cy + bob + drop);
 +        canvas.rotate(tilt);
++        canvas.scale(scale, scale);
 +        canvas.translate(-boxW / 2f, -boxH / 2f);
 +        final int layer = envAlpha < 1f ? canvas.saveLayerAlpha(-boxW, -boxH * 2f, boxW * 2f, boxH * 2f, (int) (255 * envAlpha)) : -1;
 +
@@ -21687,6 +21784,26 @@ index 0000000000000000000000000000000000000000..b4350da470612f8f8f8956be18e02e17
 +        if (idle) {
 +            r1.set(0, 0, boxW, boxH);
 +            canvas.drawBitmap(closedBmp, null, r1, bmpPaint);
++            float sweep = (now - phaseStart) % 3600L / 1150f;
++            if (sweep < 1f) {
++                canvas.save();
++                canvas.clipPath(paper);
++                canvas.translate(boxW * (1.7f * sweep - .35f), boxH * .5f);
++                canvas.rotate(18f);
++                canvas.scale(boxW * .16f, boxH);
++                fx.setShader(sheen);
++                fx.setAlpha(220);
++                canvas.drawRect(-1, -1, 1, 1, fx);
++                fx.setShader(null);
++                canvas.restore();
++            }
++            float pulse = (now - phaseStart) % 1900L / 1900f;
++            fx.setStyle(Paint.Style.STROKE);
++            fx.setStrokeWidth(1.3f * dp);
++            fx.setColor(0xFFFFE4AE);
++            fx.setAlpha((int)(175 * (1f - pulse)));
++            canvas.drawCircle(boxW / 2f, sealY(), boxW * (.085f + .11f * pulse), fx);
++            fx.setStyle(Paint.Style.FILL);
 +        } else {
 +            drawOpening(canvas, ot);
 +        }
@@ -21702,6 +21819,7 @@ index 0000000000000000000000000000000000000000..b4350da470612f8f8f8956be18e02e17
 +
 +    private void drawOpening(Canvas canvas, float ot) {
 +        WrapArt.drawEnvelopeBack(canvas, style, boxW, boxH, open);
++        light(canvas, halo, boxW * .5f, boxH * .2f, boxW * .56f, .75f * open * (1f - slide));
 +        if (slide > 0f && fly <= 0f) {
 +            final float rise = letterRest.height() * 1.05f * slide;
 +            canvas.save();
@@ -21773,7 +21891,9 @@ index 0000000000000000000000000000000000000000..b4350da470612f8f8f8956be18e02e17
 +        r1.set(lerp(r2.left, r3.left, k), lerp(r2.top, r3.top, k), lerp(r2.right, r3.right, k), lerp(r2.bottom, r3.bottom, k));
 +        final float c = clamp01((k - 0.35f) / 0.65f);
 +        canvas.save();
-+        canvas.rotate(-5f * (float) Math.sin(Math.PI * k), r1.centerX(), r1.centerY());
++        float arc = (float)Math.sin(Math.PI * k);
++        r1.offset(arc * boxW * .055f, -arc * 9f * dp);
++        canvas.rotate(-arc * 7f + 2f * (float)Math.sin(2 * Math.PI * k), r1.centerX(), r1.centerY());
 +        paint.setColor(0x26000000);
 +        r2.set(r1);
 +        r2.offset(0, 6f * dp * k);
@@ -21964,6 +22084,12 @@ index 0000000000000000000000000000000000000000..b4350da470612f8f8f8956be18e02e17
 +
 +    private void drawScratchCard(Canvas canvas, long now, int content, float foilAlpha, boolean glint, float pop) {
 +        canvas.save();
++        if (glint) {
++            float t = (now - phaseStart) * .001f;
++            float drift = (float)Math.sin(2.4f * t);
++            canvas.translate(0, 2.5f * dp * drift);
++            canvas.rotate(.85f * drift, cx, cy);
++        }
 +        if (pop != 1f) {
 +            canvas.scale(pop, pop, cx, cy);
 +        }
@@ -21982,25 +22108,30 @@ index 0000000000000000000000000000000000000000..b4350da470612f8f8f8956be18e02e17
 +        if (scratchStart == 0) {
 +            scratchStart = now;
 +        }
++        final int color = scratch.sample(x - windowRect.left, y - windowRect.top);
 +        final int n = scratch.begin(x - windowRect.left, y - windowRect.top);
-+        flakes(x, y, n);
++        flakes(x, y, n, color, now);
 +        afterScratch(now, n);
 +    }
 +
 +    private void scratchMove(float x, float y, long now) {
++        final int color = scratch.sample(x - windowRect.left, y - windowRect.top);
 +        final int n = scratch.move(x - windowRect.left, y - windowRect.top);
-+        flakes(x, y, n);
++        flakes(x, y, n, color, now);
 +        afterScratch(now, n);
 +    }
 +
-+    private void flakes(float x, float y, int cleared) {
-+        if (cleared <= 0) {
-+            return;
-+        }
-+        final int color = scratch.sample(x - windowRect.left, y - windowRect.top);
++    private void flakes(float x, float y, int cleared, int color, long now) {
++        if (cleared <= 0 || !windowRect.contains(x, y)) return;
++        float push = brushLight < .1f ? 0 : Math.max(-90 * dp, Math.min(90 * dp, (x - fingerX) * 4));
++        fingerX = x;
++        fingerY = y;
++        brushLight = 1f;
++        if (now - lastChip < 14) return;
++        lastChip = now;
 +        final int count = Math.min(3, 1 + cleared / 4);
 +        for (int i = 0; i < count; i++) {
-+            spawn(T_FLAKE, x + rand(-10f, 10f) * dp, y + rand(-10f, 10f) * dp, rand(-70f, 70f) * dp, rand(-90f, 20f) * dp, rand(2.5f, 5.5f) * dp, rand(0.6f, 1.0f),
++            spawn(T_FLAKE, x + rand(-10f, 10f) * dp, y + rand(-10f, 10f) * dp, push + rand(-70f, 70f) * dp, rand(-125f, -20f) * dp, rand(2.5f, 5.5f) * dp, rand(0.6f, 1.0f),
 +                    color != 0 ? color : (WrapArt.accent(kind, style) | 0xFF000000));
 +        }
 +    }
@@ -22139,8 +22270,19 @@ index 0000000000000000000000000000000000000000..b4350da470612f8f8f8956be18e02e17
 +    }
 +
 +    private void hint(Canvas canvas, long now, String s, float y) {
-+        final float pulse = 0.55f + 0.45f * (float) Math.sin((now - t0) / 1000f * 3.0);
-+        label(canvas, s, cx, y, 16f, 0xFF2A2F3A, pulse * easeOutCubic((now - phaseStart) / 400f), true);
++        final float pulse = .92f + .08f * (float)Math.sin((now - t0) * .003);
++        float a = easeOutCubic((now - phaseStart) / 400f);
++        text.setTypeface(host.bold());
++        text.setTextSize(16f * dp);
++        float width = text.measureText(s);
++        float fit = Math.min(1f, Math.max(dp, w - 56 * dp) / Math.max(1, width));
++        float half = width * fit * .5f + 16 * dp;
++        y = Math.min(y, h - 44 * dp);
++        r1.set(cx - half, y - 24 * dp, cx + half, y + 13 * dp);
++        fx.setColor(0xFF091226);
++        fx.setAlpha((int)(164 * a));
++        canvas.drawRoundRect(r1, 20 * dp, 20 * dp, fx);
++        label(canvas, s, cx, y, 16f * fit, 0xFFFFFFFF, pulse * a, true);
 +    }
 +
 +    private int pctShown = -1;
@@ -22151,25 +22293,37 @@ index 0000000000000000000000000000000000000000..b4350da470612f8f8f8956be18e02e17
 +        final float bw = 120f * dp;
 +        final float bh = 5f * dp;
 +        final float y = cy + boxH / 2f + 12f * dp;
-+        paint.setColor(0x26000000);
-+        paint.setAlpha((int) (38 * a));
++        light(canvas, halo, fingerX, fingerY, dp * 46, brushLight * .8f);
++        if (brushLight > .02f) {
++            fx.setStyle(Paint.Style.STROKE);
++            fx.setStrokeWidth(1.5f * dp);
++            fx.setColor(0xFFFFFFFF);
++            fx.setAlpha((int)(205 * brushLight));
++            canvas.drawCircle(fingerX, fingerY, (31f - brushLight * 11f) * dp, fx);
++            fx.setStyle(Paint.Style.FILL);
++        }
++        paint.setColor(0xFFFFFFFF);
++        paint.setAlpha((int) (64 * a));
 +        r1.set(cx - bw / 2f, y, cx + bw / 2f, y + bh);
 +        canvas.drawRoundRect(r1, bh / 2f, bh / 2f, paint);
-+        final float p = scratch.progress();
++        final float p = shown;
 +        if (p > 0f) {
 +            paint.setColor(WrapArt.accent(kind, style) | 0xFF000000);
 +            paint.setAlpha((int) (255 * a));
 +            r1.right = r1.left + Math.max(bh, bw * p);
 +            canvas.drawRoundRect(r1, bh / 2f, bh / 2f, paint);
++            fx.setColor(0xFFFFFFFF);
++            fx.setAlpha((int)(255 * a));
++            canvas.drawCircle(r1.right - bh / 2f, y + bh / 2f, 3.5f * dp, fx);
 +        }
 +        paint.setAlpha(255);
 +        // how much of the foil is gone, in percent: the card opens when almost all of it is
-+        final int pct = Math.round(scratch.share() * 100f);
++        final int pct = Math.round(shown * 100f);
 +        if (pct != pctShown) {
 +            pctShown = pct;
 +            pctText = pct + "%";
 +        }
-+        label(canvas, pctText, cx, y + bh + 22f * dp, 14f, 0xFF2A2F3A, a * 0.8f, true);
++        label(canvas, pctText, cx, y + bh + 22f * dp, 14f, 0xFFFFFFFF, a, true);
 +    }
 +
 +    // ---- drawing ---------------------------------------------------------------------------------------
@@ -22181,6 +22335,9 @@ index 0000000000000000000000000000000000000000..b4350da470612f8f8f8956be18e02e17
 +        final float dt = Math.min(0.05f, Math.max(0f, (now - lastNow) / 1000f));
 +        lastNow = now;
 +        update(now, dt);
++        float breath = (float)Math.sin((now - t0) * .0024);
++        light(canvas, halo, cx, cy, boxW * (.9f + .05f * breath),
++                (.36f + .05f * breath) * clamp01((now - t0) / 450f));
 +        canvas.save();
 +        switch (phase) {
 +            case P_ARRIVE:
@@ -22644,7 +22801,7 @@ index 55e46503f01b82e4484932dd0d278c83d452501e..f7ab8489516457b0da03f7d05a59cda9
                              switch (pInfo.versionCode % 10) {
                                  case 1:
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/MainTabsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/MainTabsActivity.java
-index ff1bbd63bc26ee11558bf6e1610f19b127d9a441..f10216f866ab2766d968f65761e0fa962784f069 100644
+index ff1bbd63bc26ee11558bf6e1610f19b127d9a441..facf2807ab690b78065028b25aa18caa63c45ec2 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/MainTabsActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/MainTabsActivity.java
 @@ -167,7 +167,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
@@ -22734,6 +22891,17 @@ index ff1bbd63bc26ee11558bf6e1610f19b127d9a441..f10216f866ab2766d968f65761e0fa96
          final boolean calls = getMessagesController().callsTabShown();
          final boolean newsChanged = news != newsTabShown, callsChanged = calls != callsTabShown;
          if (!newsChanged && !callsChanged) {
+@@ -1238,6 +1293,10 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
+         final float isProfile = 1f - MathUtils.clamp(Math.abs(POSITION_PROFILE - animatedPosition), 0, 1);
+         final float hide = 1f - AndroidUtilities.getNavigationBarThirdButtonsFactor(0, 1f, navigationBarHeight);
+         float alpha = (1f - isProfile * hide) * animatorTabsVisible.getFloatValue();
++        // Let the actual profile and media reach the navigation inset on gesture and three-button devices.
++        if (!Theme.isCurrentThemeDark()) {
++            alpha = (1f - isProfile) * animatorTabsVisible.getFloatValue();
++        }
+         if (tabletLayout) {
+             alpha = 0.0f;
+         }
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/MainTabsLayout.java b/TMessagesProj/src/main/java/org/telegram/ui/MainTabsLayout.java
 index a08be666111a93141abd5fe7da11ba844d402635..df36f26f8bc42e67b2e0902acb4aa39f3ab2788b 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/MainTabsLayout.java
