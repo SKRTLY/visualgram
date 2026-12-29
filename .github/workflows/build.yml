@@ -3,6 +3,9 @@ name: Build SKgram APK
 # Запускається вручну: вкладка Actions -> Build SKgram APK -> Run workflow
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['telegram-mod.patch']
 
 jobs:
   build:
@@ -570,3 +573,67 @@ jobs:
           name: SKgram-apk
           path: telegram/TMessagesProj_App/build/outputs/apk/afat/release/SKgram-b${{ github.run_number }}.apk
           if-no-files-found: error
+
+  launch:
+    name: Android 13 cold start
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: SKgram-apk
+          path: apk
+      - name: Boot a clean Android emulator and verify the signed APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          APK="$(find apk -name '*.apk' -print -quit)"
+          AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)"
+          "$AAPT" dump badging "$APK" > badging.txt
+          PKG="$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" badging.txt)"
+          test -n "$PKG"
+          grep '^native-code:' badging.txt || true
+          test -e /dev/kvm
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm || sudo chown "$(id -u)" /dev/kvm
+          IMAGE="system-images;android-33;google_apis;x86_64"
+          sdkmanager "platform-tools" emulator "$IMAGE"
+          echo no | avdmanager create avd -f -n sktest -k "$IMAGE"
+          emulator -avd sktest -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -no-boot-anim -camera-back none -camera-front none > emulator.log 2>&1 &
+          PID=$!
+          trap 'kill "$PID" 2>/dev/null || true' EXIT
+          timeout 300 adb wait-for-device
+          for i in {1..100}; do
+            if adb shell getprop sys.boot_completed | grep -q 1; then break; fi
+            sleep 2
+          done
+          adb shell getprop sys.boot_completed | grep -q 1
+          adb shell input keyevent 82
+          adb install -r "$APK"
+          ACT="$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "$PKG" | tail -1 | tr -d '\r')"
+          [[ "$ACT" == "$PKG/"* ]]
+          adb logcat -c
+          adb shell am start -S -W -n "$ACT" | tee start.txt
+          grep -q "Status: ok" start.txt
+          sleep 12
+          adb exec-out screencap -p > startup.png
+          adb logcat -b crash -d > crash.txt
+          adb shell pidof "$PKG"
+          if grep -Fq "Process: $PKG," crash.txt; then cat crash.txt; exit 1; fi
+          adb shell dumpsys activity activities > activities.txt
+          grep -Ei 'ResumedActivity|topResumedActivity' activities.txt | grep -F "$PKG/"
+      - name: Save cold-start diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SKgram-startup
+          path: |
+            startup.png
+            start.txt
+            crash.txt
+            emulator.log
+          retention-days: 5

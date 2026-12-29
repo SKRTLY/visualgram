@@ -3,7 +3,7 @@
 import { api, cache, kv, InputFile } from 'sdk';
 
 const channel = '@skg1400632244_list';
-const fileName = 'SKgram-card.png';
+
 
 function isCard(bytes) {
   if (bytes.length < 57 || bytes.length > 4194304) return false;
@@ -30,7 +30,7 @@ function isCard(bytes) {
   return false;
 }
 
-const version = 'SKgram v24';
+const version = 'SKgram v27';
 const code = e => e?.code || e?.error_code || 'SDK';
 
 export default async function (m) {
@@ -44,9 +44,9 @@ export default async function (m) {
   const reply = text => api.sendMessage({chat_id: uid, text});
   const command = (m.text || '').trim().split(/\s/)[0].split('@')[0].toLowerCase();
   if (command === '/ping') return reply(version + ' • OK');
-  const help = t('Відкрийте дизайн картки у SKgram і натисніть «Зберегти». Фон і Telegram ID будуть публічними в ',
-    'Откройте дизайн карты в SKgram и нажмите «Сохранить». Фон и Telegram ID будут публичными в ',
-    'Open the card editor in SKgram and tap Save. The background and Telegram ID will be public in ') + channel;
+  const help = t('Відкрийте редактор банера або картки у SKgram і натисніть «Зберегти». Фон і Telegram ID будуть публічними в ',
+    'Откройте редактор баннера или карты в SKgram и нажмите «Сохранить». Фон и Telegram ID будут публичными в ',
+    'Open the banner or card editor in SKgram and tap Save. The background and Telegram ID will be public in ') + channel;
   let stage = 'RATE';
   try {
     await processCard(m, uid, target, t, reply, command, help, value => { stage = value; });
@@ -60,7 +60,11 @@ export default async function (m) {
 }
 
 async function processCard(m, uid, target, t, reply, cmd, help, step) {
-  const prompt = t('Картку оновлено. ', 'Карта обновлена. ', 'Card updated. ') + t('Будь ласка, видаліть чат із цим ботом, але не блокуйте його. Він потрібен для оновлення картки.',
+  const banner = m.caption === '/skgram_banner_v1' || (!m.document && cmd === '/skgram_banner_reset_v1');
+  const fileName = banner ? 'SKgram-banner.png' : 'SKgram-card.png';
+  const prompt = banner ? t('Банер оновлено. Чат можна видалити, бота не блокуйте.',
+    'Баннер обновлён. Чат можно удалить, бота не блокируйте.',
+    'Banner updated. You can delete this chat without blocking the bot.') : t('Картку оновлено. ', 'Карта обновлена. ', 'Card updated. ') + t('Будь ласка, видаліть чат із цим ботом, але не блокуйте його. Він потрібен для оновлення картки.',
     'Пожалуйста, удалите чат с этим ботом, но не блокируйте его. Он нужен для обновления карты.',
     'Please delete this chat, but do not block the bot. You need it to update your card.');
   const busy = t('Спробуйте зберегти ще раз за хвилину.', 'Повторите сохранение через минуту.', 'Try saving again in a minute.');
@@ -114,18 +118,18 @@ async function processCard(m, uid, target, t, reply, cmd, help, step) {
       catch { console.warn('Order unlock failed'); }
     }
   }
-  const tag = '#SKgramCard' + uid;
+  const tag = (banner ? '#SKgramBanner' : '#SKgramCard') + uid;
   const doc = m.document;
   const command = (doc ? m.caption || '' : m.text || '').trim().replace(/\s+/g,' ');
-  const reset = !doc && /^\/skgram_reset_v1(?: cleanup)?$/.test(command);
+  const reset = banner ? !doc && command === '/skgram_banner_reset_v1' : !doc && /^\/skgram_reset_v1(?: cleanup)?$/.test(command);
   const cleanup = command.endsWith(' cleanup');
-  if (!reset && (!doc || !/^\/skgram_publish_v1(?: cleanup)?$/.test(command)))
+  if (!reset && (!doc || (banner ? command !== '/skgram_banner_v1' : !/^\/skgram_publish_v1(?: cleanup)?$/.test(command))))
     return reply((doc ? 'CAPTION' : 'DOCUMENT') + ' • ' + help);
   if (doc && (!doc.file_id || doc.file_size > 4194304)) return reply('FILE • PNG 1008×615 • max 4 MiB');
   const failed = t('Не вдалося підтвердити публікацію.', 'Не удалось подтвердить публикацию.', 'Could not confirm publication.');
   step('LOCK');
   // Keys are derived only from the verified private sender. Never trust a caption as a post ID.
-  const stateKey = 'card:v15:' + uid;
+  const stateKey = (banner ? 'banner:v1:' : 'card:v15:') + uid;
   const lock = 'lock:' + stateKey;
   const delivery = 'delivery:' + uid + ':' + m.message_id;
   if (!await cache.add(lock, m.message_id, {ttl: 90})) return reply(busy);
