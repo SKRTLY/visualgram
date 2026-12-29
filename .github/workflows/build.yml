@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['telegram-mod.patch']
+    paths: ['telegram-mod.patch', '.github/workflows/build.yml']
 
 jobs:
   build:
@@ -592,7 +592,9 @@ jobs:
         run: |
           set -euo pipefail
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
-          APK="$(find apk -name '*.apk' -print -quit)"
+          APK="apk/SKgram-b${{ github.run_number }}.apk"
+          test -s "$APK"
+          test "$(find apk -type f | wc -l)" -eq 1
           AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)"
           "$AAPT" dump badging "$APK" > badging.txt
           PKG="$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" badging.txt)"
@@ -633,20 +635,8 @@ jobs:
           adb shell am start -S -W -n "$ACT" | tee start.txt
           grep -q "Status: ok" start.txt
           sleep 12
-          adb exec-out screencap -p > startup.png
           adb logcat -b crash -d > crash.txt
           adb shell pidof "$PKG"
           if grep -Fq "Process: $PKG," crash.txt; then cat crash.txt; exit 1; fi
           adb shell dumpsys activity activities > activities.txt
           grep -Ei 'ResumedActivity|topResumedActivity' activities.txt | grep -F "$PKG/"
-      - name: Save cold-start diagnostics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: SKgram-startup
-          path: |
-            startup.png
-            start.txt
-            crash.txt
-            emulator.log
-          retention-days: 5
