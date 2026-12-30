@@ -24482,7 +24482,7 @@ index 9c844fe9330aeca1a3b8b45f2cbe355f890fb6cf..139c998998c25b44d88659932a8442b0
                      args.putBoolean("addContact", true);
                      openAddToContact(user, args);
 +                } else if (id == mod_profile_banner) {
-+                    if (profileBanner != null) profileBanner.edit(ProfileActivity.this);
++                    if (profileBanner != null) profileBanner.edit(ProfileActivity.this, getHeaderOnlyExtraHeight() + ActionBar.getCurrentActionBarHeight() + (actionBar.getOccupyStatusBar() ? AndroidUtilities.statusBarHeight : 0));
 +                } else if (id == mod_badge && org.telegram.messenger.mod.ModOwner.isOwner(currentAccount)) {
 +                    final TLRPC.User modUser = getMessagesController().getUser(userId);
 +                    org.telegram.ui.ModBadgeDialog.show(getParentActivity(), userId, modUser == null ? "" : UserObject.getUserName(modUser), () -> updateProfileData(true));
@@ -24511,7 +24511,7 @@ index 9c844fe9330aeca1a3b8b45f2cbe355f890fb6cf..139c998998c25b44d88659932a8442b0
              if (position == affiliateRow) {
                  TLRPC.User user = getMessagesController().getUser(userId);
                  if (userInfo != null && userInfo.starref_program != null) {
-@@ -5642,10 +5711,29 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
+@@ -5642,10 +5711,30 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
              listView.setPadding(0, getHeaderExtraHeight(), 0, 0);
          }
  
@@ -24523,8 +24523,9 @@ index 9c844fe9330aeca1a3b8b45f2cbe355f890fb6cf..139c998998c25b44d88659932a8442b0
 +                if (profileBanner == null || !profileBanner.available()) return;
 +                int bar = (actionBar.getOccupyStatusBar() ? AndroidUtilities.statusBarHeight : 0)
 +                        + ActionBar.getCurrentActionBarHeight();
-+                int bottom = Math.round(bar + extraHeight + searchTransitionOffset);
-+                profileBanner.draw(canvas, getWidth(), Math.min(getHeight(), bottom));
++                int bottom = Math.round((bar + extraHeight + searchTransitionOffset) * (1f - mediaHeaderAnimationProgress));
++                int normal = bar + getHeaderOnlyExtraHeight();
++                profileBanner.draw(canvas, getWidth(), Math.min(getHeight(), Math.min(normal, bottom)), normal, modDark());
 +            }
 +        };
          topView.setBackgroundColorId(peerColor, false);
@@ -29592,10 +29593,10 @@ index 0000000000000000000000000000000000000000..f97fac27fee4beb2c4864994de0ba721
 +}
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardStudio.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardStudio.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..33f8103f45249b419091183e6f95902fd86984e1
+index 0000000000000000000000000000000000000000..0b43491508c3e1bc0bf4ce641f6cf70c4039ab14
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardStudio.java
-@@ -0,0 +1,1027 @@
+@@ -0,0 +1,1044 @@
 +package org.telegram.ui.Wallet;
 +
 +import android.app.Activity;
@@ -29952,9 +29953,9 @@ index 0000000000000000000000000000000000000000..33f8103f45249b419091183e6f95902f
 +    }
 +    private void constrain(){
 +        if(background==null)return;
-+        float scale=zoom*Math.max((banner?H:W)/(float)background.getWidth(),H/(float)background.getHeight());
-+        float mx=Math.max(0,(scale*background.getWidth()-(banner?H:W))/2);
-+        float my=Math.max(0,(scale*background.getHeight()-H)/2);
++        float scale=zoom*Math.max(cropW/(float)background.getWidth(),cropH/(float)background.getHeight());
++        float mx=Math.max(0,(scale*background.getWidth()-cropW)/2);
++        float my=Math.max(0,(scale*background.getHeight()-cropH)/2);
 +        dx=Math.max(-mx,Math.min(mx,dx));dy=Math.max(-my,Math.min(my,dy));
 +    }
 +    private void drawBase(Canvas c){
@@ -29962,7 +29963,7 @@ index 0000000000000000000000000000000000000000..33f8103f45249b419091183e6f95902f
 +        drawMedia(c,background);
 +    }
 +    private void drawMedia(Canvas c,Bitmap background){
-+        float scale=zoom*Math.max((banner?H:W)/(float)background.getWidth(),H/(float)background.getHeight());
++        float scale=zoom*Math.max(cropW/(float)background.getWidth(),cropH/(float)background.getHeight());
 +        c.drawColor(0xff101629);
 +        c.save();c.translate(W/2f+dx,H/2f+dy);c.scale(scale,scale);
 +        c.drawBitmap(background,-background.getWidth()/2f,-background.getHeight()/2f,filter);c.restore();
@@ -30033,11 +30034,15 @@ index 0000000000000000000000000000000000000000..33f8103f45249b419091183e6f95902f
 +    }
 +    public static String title(){return t("Дизайн картки","Дизайн карты","Card design");}
 +    private final boolean banner;
++    private final int cropW,cropH;
 +    CardStudio(BaseFragment f,long userId,Result callback){
-+        this(f,userId,callback,false,null);
++        this(f,userId,callback,false,null,1f);
 +    }
-+    CardStudio(BaseFragment f,long userId,Result callback,boolean banner,Bitmap existing){
++    CardStudio(BaseFragment f,long userId,Result callback,boolean banner,Bitmap existing,float aspect){
 +        this.banner=banner;
++        float ratio=aspect>0?aspect:W/(float)H;
++        cropW=banner?Math.max(1,Math.min(W,Math.round(612*ratio))):W;
++        cropH=banner?Math.max(1,Math.min(612,Math.round(W/ratio))):H;
 +        fragment=f; a=f.getParentActivity(); id=userId; saved=callback;
 +
 +        dialog=new Dialog(a,android.R.style.Theme_Material_NoActionBar);
@@ -30050,9 +30055,10 @@ index 0000000000000000000000000000000000000000..33f8103f45249b419091183e6f95902f
 +        if(banner){
 +            replace(existing);
 +            interval=ProfileBanner.delay(existing);
++            if(existing!=null)background=ProfileBanner.frame(existing,0);
 +            if(interval>0){
 +                frames=new Bitmap[12];
-+                for(int i=0;i<12;i++)frames[i]=Bitmap.createBitmap(existing,i%4*252,i/4*204,252,204);
++                for(int i=0;i<12;i++)frames[i]=ProfileBanner.frame(existing,i);
 +                background=frames[0];
 +            }
 +            label(t("Власне фото або відео до 2 с • 12 кадрів без звуку","Своё фото или видео до 2 с • 12 кадров без звука","Your photo or video up to 2 s • 12 silent frames"),14);
@@ -30195,7 +30201,7 @@ index 0000000000000000000000000000000000000000..33f8103f45249b419091183e6f95902f
 +    }
 +    private Bitmap layered(){
 +        Bitmap b=Bitmap.createBitmap(W,H*2,Bitmap.Config.ARGB_8888);
-+        Canvas c=new Canvas(b);c.save();c.clipRect(banner?(W-H)/2:0,0,banner?(W+H)/2:W,H);drawBase(c);c.restore();
++        Canvas c=new Canvas(b);drawBase(c);
 +        c.translate(0,H);c.clipRect(0,0,W,H);strokes(c);return b;
 +    }
 +    private void crop(Bitmap src){
@@ -30211,7 +30217,7 @@ index 0000000000000000000000000000000000000000..33f8103f45249b419091183e6f95902f
 +        class Frame extends View {
 +            final RectF photo=new RectF(),rect=new RectF();
 +            final Paint pen=new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-+            final float aspect=W/(float)H;
++            final float aspect=cropW/(float)cropH;
 +            float px,py,ax,ay;
 +            int sx,sy;
 +            Frame(){super(CardStudio.this.a);}
@@ -30258,9 +30264,9 @@ index 0000000000000000000000000000000000000000..33f8103f45249b419091183e6f95902f
 +            }
 +            void apply(){
 +                if(rect.isEmpty() || !showing())return;
-+                Bitmap result=Bitmap.createBitmap(W,H,Bitmap.Config.ARGB_8888);
++                Bitmap result=Bitmap.createBitmap(cropW,cropH,Bitmap.Config.ARGB_8888);
 +                Canvas canvas=new Canvas(result);
-+                canvas.scale(W/rect.width(),H/rect.height());
++                canvas.scale(cropW/rect.width(),cropH/rect.height());
 +                canvas.translate(-rect.left,-rect.top);
 +                canvas.drawBitmap(src,null,photo,filter);
 +                replace(result);mode(0);picker.dismiss();
@@ -30339,7 +30345,7 @@ index 0000000000000000000000000000000000000000..33f8103f45249b419091183e6f95902f
 +            notice(t("Виберіть фото або відео","Выберите фото или видео","Choose a photo or video"));
 +            return;
 +        }
-+        Bitmap layers=original?null:frames!=null?sheet():layered();
++        Bitmap layers=original?null:banner?sheet():layered();
 +        if(banner){
 +            long edit=org.telegram.messenger.Utilities.random.nextLong();
 +            prefs(a).edit().putLong("banner-edit"+id,edit).apply();
@@ -30393,7 +30399,7 @@ index 0000000000000000000000000000000000000000..33f8103f45249b419091183e6f95902f
 +        IO.execute(()->{
 +            try{
 +                Bitmap b=photo(uri);
-+                a.runOnUiThread(()->{if(showing() && token==generation){if(banner)replace(b);else crop(b);}});
++                a.runOnUiThread(()->{if(showing() && token==generation){crop(b);}});
 +            }catch(Exception | OutOfMemoryError e){a.runOnUiThread(this::error);}
 +        });return true;
 +    }
@@ -30524,14 +30530,17 @@ index 0000000000000000000000000000000000000000..33f8103f45249b419091183e6f95902f
 +        Bitmap out=Bitmap.createBitmap(W,H,Bitmap.Config.ARGB_8888);
 +        Canvas c=new Canvas(out);
 +        out.eraseColor(0xff101629);
-+        for(int i=0;i<frames.length;i++){
++        int w=frames==null?cropW:Math.max(1,cropW/4);
++        int h=frames==null?cropH:Math.max(1,cropH/4);
++        for(int i=0;i<(frames==null?1:frames.length);i++){
 +            c.save();c.translate(i%4*252,i/4*204);
-+            c.clipRect(24,0,228,204);
-+            c.translate(126,102);c.scale(204f/H,204f/H);c.translate(-W/2f,-H/2f);
-+            drawMedia(c,frames[i]);c.restore();
++            c.clipRect(0,0,w,h);
++            c.translate(w/2f,h/2f);c.scale(w/(float)cropW,h/(float)cropH);c.translate(-W/2f,-H/2f);
++            drawMedia(c,frames==null?background:frames[i]);c.restore();
 +        }
-+        out.setPixel(0,614,0xff534b47);out.setPixel(1,614,0xff4c5031);
-+        out.setPixel(2,614,0xff000000|interval);
++        out.setPixel(0,614,0xff534b47);out.setPixel(1,614,0xff4c5032);
++        out.setPixel(2,614,0xff000000|(frames==null?0:interval));
++        out.setPixel(3,614,0xff000000|w);out.setPixel(4,614,0xff000000|h);
 +        return out;
 +    }
 +    private void shape(Path path,float x,float y,float size){
@@ -30560,12 +30569,12 @@ index 0000000000000000000000000000000000000000..33f8103f45249b419091183e6f95902f
 +        final Path mask=new Path();
 +        float lastX,lastY;
 +        Board(){super(CardStudio.this.a);}
-+        protected void onMeasure(int w,int h){int x=MeasureSpec.getSize(w);setMeasuredDimension(x,banner?x:x*H/W);}
++        protected void onMeasure(int w,int h){int x=MeasureSpec.getSize(w);setMeasuredDimension(x,x*cropH/cropW);}
 +        protected void onDraw(Canvas c){
 +            c.save();
 +            if(banner){
-+                c.scale(getWidth()/(float)H,getHeight()/(float)H);
-+                c.translate((H-W)/2f,0);
++                c.scale(getWidth()/(float)cropW,getHeight()/(float)cropH);
++                c.translate((cropW-W)/2f,(cropH-H)/2f);
 +                if(frames!=null){
 +                    background=frames[(int)(((android.os.SystemClock.uptimeMillis()-loopStart)/interval)%12)];
 +                    postInvalidateDelayed(Math.max(32,interval));
@@ -30594,7 +30603,7 @@ index 0000000000000000000000000000000000000000..33f8103f45249b419091183e6f95902f
 +        }
 +        public boolean onTouchEvent(MotionEvent e){
 +            if(original || busy || background==null)return false;
-+            float x=e.getX()*(banner?H:W)/getWidth(),y=e.getY()*H/getHeight();
++            float x=e.getX()*cropW/getWidth(),y=e.getY()*cropH/getHeight();
 +            if(tool==0){
 +                if(e.getActionMasked()==MotionEvent.ACTION_DOWN){
 +                    generation++;getParent().requestDisallowInterceptTouchEvent(true);
@@ -47960,10 +47969,10 @@ index f5cb36f8cd3ca3eaba1542afc5e60467afd7e7f8..86a3b40a28caad5948d2bf1186fe1bbf
  
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/ProfileBanner.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/ProfileBanner.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..ac67326ba59bdde5e8aa130bf7d259ac26afb86f
+index 0000000000000000000000000000000000000000..57f34b18323ec61425b1fc38ffe18e363b8267b2
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/ProfileBanner.java
-@@ -0,0 +1,108 @@
+@@ -0,0 +1,123 @@
 +package org.telegram.ui.Wallet;
 +
 +import android.content.Intent;
@@ -47994,14 +48003,30 @@ index 0000000000000000000000000000000000000000..ac67326ba59bdde5e8aa130bf7d259ac
 +    private CardStudio editor;
 +    private Bitmap image;
 +    private boolean loading,again,closed;
-+        private int date,post,frameMs;
++    private int date,post,frameMs;
 +    private final android.graphics.Rect source=new android.graphics.Rect();
 +    private long epoch;
 +    static int delay(Bitmap b){
 +        if(b==null || b.isRecycled() || b.getWidth()!=1008 || b.getHeight()!=615 ||
-+           b.getPixel(0,614)!=0xff534b47 || b.getPixel(1,614)!=0xff4c5031)return 0;
++           b.getPixel(0,614)!=0xff534b47 || (b.getPixel(1,614)!=0xff4c5031 && b.getPixel(1,614)!=0xff4c5032))return 0;
 +        int ms=b.getPixel(2,614)&0xffffff;
 +        return ms>=1 && ms<=167?ms:0;
++    }
++    private static void bounds(Bitmap b,int i,int ms,android.graphics.Rect r){
++        int x=i%4*252,y=i/4*204;
++        if(b.getWidth()==1008 && b.getHeight()==615 && b.getPixel(0,614)==0xff534b47 && b.getPixel(1,614)==0xff4c5032){
++            int w=b.getPixel(3,614)&0xffffff,h=b.getPixel(4,614)&0xffffff;
++            if(w>0 && h>0 && w<=(ms>0?252:1008) && h<=(ms>0?204:612)){
++                r.set(x,y,x+w,y+h);return;
++            }
++        }
++        if(ms>0)r.set(x+24,y,x+228,y+204);
++        else {int size=Math.min(b.getWidth(),b.getHeight()),left=(b.getWidth()-size)/2;r.set(left,0,left+size,size);}
++    }
++    static Bitmap frame(Bitmap b,int i){
++        android.graphics.Rect r=new android.graphics.Rect();
++        bounds(b,i,delay(b),r);
++        return Bitmap.createBitmap(b,r.left,r.top,r.width(),r.height());
 +    }
 +    private void setImage(Bitmap b){
 +        image=b;frameMs=delay(b);epoch=android.os.SystemClock.uptimeMillis();
@@ -48033,7 +48058,7 @@ index 0000000000000000000000000000000000000000..ac67326ba59bdde5e8aa130bf7d259ac
 +            if(again){again=false;refresh();}
 +        }).fetch(-owner);
 +    }
-+    public void edit(BaseFragment f){
++    public void edit(BaseFragment f,int height){
 +        if(!valid() || owner!=viewer || f.getParentActivity()==null || (editor!=null && editor.showing()))return;
 +        editor=new CardStudio(f,owner,pixels->{
 +            if(!valid())return;
@@ -48041,29 +48066,28 @@ index 0000000000000000000000000000000000000000..ac67326ba59bdde5e8aa130bf7d259ac
 +            header.removeCallbacks(reload);
 +            header.postDelayed(reload,3500);
 +            header.postDelayed(reload,12000);
-+        },true,image);
++        },true,image,header.getWidth()/(float)Math.max(1,height));
 +    }
 +    public boolean result(int code,int result,Intent data){
 +        return valid() && editor!=null && editor.showing() && editor.result(code,result,data);
 +    }
-+    public void draw(Canvas canvas,int width,int height){
++    public void draw(Canvas canvas,int width,int height,int normal,boolean dark){
 +        if(width<=0 || height<=0 || !available())return;
 +        if(frameMs>0){
 +            long elapsed=android.os.SystemClock.uptimeMillis()-epoch;
 +            int i=(int)((elapsed/frameMs)%12);
-+            int left=i%4*252,top=i/4*204;
-+            source.set(left+24,top,left+228,top+204);
++            bounds(image,i,frameMs,source);
 +            if(header.isShown() && header.getWindowVisibility()==View.VISIBLE)
 +                header.postInvalidateDelayed(Math.max(32,frameMs-elapsed%frameMs));
-+        }else {int size=Math.min(image.getWidth(),image.getHeight()), left=(image.getWidth()-size)/2;source.set(left,0,left+size,size);}
-+        float scale=Math.max(width/(float)source.width(),height/(float)source.height());
-+        float x=(width-source.width()*scale)*.5f,y=(height-source.height()*scale)*.5f;
-+        dst.set(x,y,width-x,height-y);
++        }else bounds(image,0,0,source);
++        float scale=Math.max(width/(float)source.width(),normal/(float)source.height());
++        float x=(width-source.width()*scale)*.5f,y=(normal-source.height()*scale)*.5f;
++        dst.set(x,y,width-x,normal-y);
 +        canvas.save();
 +        canvas.clipRect(0,0,width,height);
 +        canvas.drawColor(0xff101629);
 +        canvas.drawBitmap(image,source,dst,paint);
-+        canvas.drawColor(0x60051016);
++        canvas.drawColor(dark?0x72051016:0x58051016);
 +        canvas.restore();
 +    }
 +    public void destroy(){

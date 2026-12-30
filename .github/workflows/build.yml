@@ -249,6 +249,18 @@ jobs:
             echo "::warning::У репозиторії кілька файлів telegram-mod*.patch (${ALLPATCHES[*]}); використано $PATCH. Залиште один свіжий файл."
           fi
           cd telegram
+          # Git can silently discard trailing additions if a hunk is too short.
+          python3 - "../$PATCH" <<'PYTHON'
+          import re, sys
+          for block in open(sys.argv[1], encoding="utf-8").read().split("diff --git ")[1:]:
+              for hunk in re.split(r"^@@ ", block, flags=re.M)[1:]:
+                  header, body = hunk.split("\n", 1)
+                  match = re.match(r"-\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@", header)
+                  expected = tuple(int(value or 1) for value in match.groups())
+                  actual = tuple(sum(line.startswith((" ", sign)) for line in body.splitlines()) for sign in "-+")
+                  if actual != expected:
+                      sys.exit(f"Invalid hunk in {block.split()[0]} at {header}: {actual} vs {expected}")
+          PYTHON
           git apply --whitespace=nowarn "../$PATCH"
           echo "Changed files: $(git status --short | wc -l)"
 
