@@ -29515,10 +29515,10 @@ index 0000000000000000000000000000000000000000..6ac31496cd05f3f7e02450a8a3cfd736
 +}
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardStudio.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardStudio.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..5fab1705b4a59fdf95538910967bffa491e20da2
+index 0000000000000000000000000000000000000000..bb3cc5253497bedda2df35fd32d468dd9940bcad
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardStudio.java
-@@ -0,0 +1,1093 @@
+@@ -0,0 +1,1117 @@
 +package org.telegram.ui.Wallet;
 +
 +import android.app.Activity;
@@ -29881,7 +29881,7 @@ index 0000000000000000000000000000000000000000..5fab1705b4a59fdf95538910967bffa4
 +        dx=Math.max(-mx,Math.min(mx,dx));dy=Math.max(-my,Math.min(my,dy));
 +    }
 +    private void drawBase(Canvas c){
-+        if(background==null){c.drawColor(banner?0xff172137:0xff087be4);return;}
++        if(background==null){if(banner)c.drawColor(0xff172137);return;}
 +        drawMedia(c,background);
 +    }
 +    private void drawMedia(Canvas c,Bitmap background){
@@ -29949,6 +29949,16 @@ index 0000000000000000000000000000000000000000..5fab1705b4a59fdf95538910967bffa4
 +        v.setTextColor(size>16?Color.WHITE:0xffb7c8e4);
 +        v.setPadding(dp(5),dp(10),dp(5),dp(10));panel.addView(v,-1,-2);
 +    }
++    // Older exports filled the entire ink layer with the photo matte.
++    // Only discard an exactly uniform layer in the editor. Never auto-publish.
++    private static boolean emptyLegacyInk(Bitmap ink){
++        int[] row=new int[W];
++        for(int y=0;y<H;y++){
++            ink.getPixels(row,0,W,0,y,W,1);
++            for(int pixel:row)if(pixel!=0xff101629)return false;
++        }
++        return true;
++    }
 +    private void replace(Bitmap b){
 +        frames=null; removeBanner=false; generation++; background=b; original=b==null; baseInk=null;
 +        dx=dy=0;zoom=1;if(zoomBar!=null)zoomBar.setProgress(0);
@@ -29957,8 +29967,10 @@ index 0000000000000000000000000000000000000000..5fab1705b4a59fdf95538910967bffa4
 +    public static String title(){return t("Дизайн картки","Дизайн карты","Card design");}
 +    private final boolean banner;
 +    private final int cropW,cropH;
-+    CardStudio(BaseFragment f,long userId,Result callback){
-+        this(f,userId,callback,false,null,1f);
++    private WalletCardComponent previewCard;
++    CardStudio(BaseFragment f,long userId,WalletCardComponent card){
++        this(f,userId,card::applyPaper,false,null,1f);
++        previewCard=card;
 +    }
 +    CardStudio(BaseFragment f,long userId,Result callback,boolean banner,Bitmap existing,float aspect){
 +        this.banner=banner;
@@ -29986,9 +29998,7 @@ index 0000000000000000000000000000000000000000..5fab1705b4a59fdf95538910967bffa4
 +            label(t("Власне фото або відео до 2 с • 12 кадрів без звуку","Своё фото или видео до 2 с • 12 кадров без звука","Your photo or video up to 2 s • 12 silent frames"),14);
 +        }else{
 +        Bitmap warm=papers.get(key(f.getCurrentAccount(),id,true));
-+        boolean standard=prefs(a).getInt("resetAt"+id,0)>0 ||
-+                (prefs(a).contains("edit"+id) && !prefs(a).getBoolean("hasLayers"+id,prefs(a).getBoolean("shared"+id,false)));
-+        replace(warm!=null ? warm : (standard ? null : theme(0)));
++        replace(warm);
 +        int token=generation;
 +        IO.execute(()->{
 +            try{
@@ -29997,9 +30007,10 @@ index 0000000000000000000000000000000000000000..5fab1705b4a59fdf95538910967bffa4
 +                if(b==null)return;
 +                Bitmap back=b.getHeight()==H*2?Bitmap.createBitmap(b,0,0,W,H):b;
 +                Bitmap paint=b.getHeight()==H*2?Bitmap.createBitmap(b,0,H,W,H):null;
++                boolean recover=paint!=null && emptyLegacyInk(paint);
 +                a.runOnUiThread(()->{
 +                    if(token==generation && showing() && (warm==null || paint!=null)){
-+                        replace(back);baseInk=paint;
++                        replace(back);baseInk=recover?null:paint;
 +                    }
 +                });
 +            }catch(IOException ignored){}
@@ -30046,7 +30057,7 @@ index 0000000000000000000000000000000000000000..5fab1705b4a59fdf95538910967bffa4
 +            if(original)return;
 +            Path path=new Path();path.addRect(0,0,W,H,Path.Direction.CW);
 +            Paint pen=new Paint();pen.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
-+            paths.add(path);pens.add(pen);board.invalidate();
++            generation++;paths.add(path);pens.add(pen);board.invalidate();
 +        });
 +        label(t("Колір і розмір","Цвет и размер","Colour and size"),14);
 +        palette=strip();
@@ -30150,7 +30161,13 @@ index 0000000000000000000000000000000000000000..5fab1705b4a59fdf95538910967bffa4
 +    }
 +    private Bitmap layered(){
 +        Bitmap b=Bitmap.createBitmap(W,H*2,Bitmap.Config.ARGB_8888);
-+        Canvas c=new Canvas(b);drawBase(c);
++        Canvas c=new Canvas(b);
++        // drawColor fills the entire clip. Keep the ink half transparent,
++        // even when a zoomed photo extends below the card.
++        int base=c.save();
++        c.clipRect(0,0,W,H);
++        drawBase(c);
++        c.restoreToCount(base);
 +        c.translate(0,H);c.clipRect(0,0,W,H);strokes(c);return b;
 +    }
 +    private void crop(Bitmap src){
@@ -30557,9 +30574,16 @@ index 0000000000000000000000000000000000000000..5fab1705b4a59fdf95538910967bffa4
 +            }
 +            c.scale(getWidth()/(float)W,getHeight()/(float)H);
 +            mask.reset();mask.addRoundRect(new RectF(0,0,W,H),72,72,Path.Direction.CW);c.clipPath(mask);
-+            drawBase(c);
-+            int save=c.saveLayer(0,0,W,H,null);strokes(c);c.restoreToCount(save);
-+            c.drawColor(0x38020b20);
++            if(original){
++                int face=c.save();
++                c.scale(W/336f,H/205f);
++                previewCard.drawDefaultPreview(c);
++                c.restoreToCount(face);
++            }else{
++                drawBase(c);
++                int save=c.saveLayer(0,0,W,H,null);strokes(c);c.restoreToCount(save);
++                c.drawColor(0x38020b20);
++            }
 +            p.setColor(Color.WHITE);p.setTextSize(65);p.setTypeface(Typeface.DEFAULT_BOLD);
 +            c.drawText(original?t("Стандартна","Стандартная","Default"):"◇  GRAM",68,290,p);
 +            p.setTextSize(32);c.drawText("SKgram",68,550,p);
@@ -30625,7 +30649,7 @@ index bb80c3aeb8a1924d94f89788d406dd557baee981..d00d936c50b40804c2972b91d2b603c7
              if (dismissing) return;
              if (isSelf) {
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletActivity.java
-index 8f71a1b92530aa1c741f093b4bbbeacecd6f279a..1927ec785a1e36bf6b875dfef5c1ef4e3023b9c1 100644
+index 8f71a1b92530aa1c741f093b4bbbeacecd6f279a..2ac602c3f5a0f59f8ae0a46bc74c99081372969f 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletActivity.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletActivity.java
 @@ -176,6 +176,14 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
@@ -30650,7 +30674,7 @@ index 8f71a1b92530aa1c741f093b4bbbeacecd6f279a..1927ec785a1e36bf6b875dfef5c1ef4e
 +            o.add(R.drawable.msg_edit, CardStudio.title(), () -> {
 +                o.dismiss();
 +                if (card != null && getParentActivity() != null && (studio == null || !studio.showing())) {
-+                    studio = new CardStudio(WalletActivity.this, getUserConfig().getClientUserId(), card::applyPaper);
++                    studio = new CardStudio(WalletActivity.this, getUserConfig().getClientUserId(), card);
 +                }
 +            });
              o.add(R.drawable.wallet_lock, getString(R.string.Passcode), () -> {
@@ -30693,7 +30717,7 @@ index f1989183c9f830db3cc9fbeb7b9309cd9d65a692..f29a4259d8b1725f3ef820b097a1c0cb
          paint.setColor(depthColor(dark, light, .55f * EDGE_BRIGHTNESS, 0, 0));
          depthPath.rewind(); depthPath.moveTo(depthBack[0], depthBack[1]);
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletCard2DView.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletCard2DView.java
-index 6e097674876fe465b16e26905823e9dd30194440..39940434a832908c391275901c091a252bd4bef8 100644
+index 6e097674876fe465b16e26905823e9dd30194440..358feded626b9cd71d4c408751d1194b470406d5 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletCard2DView.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletCard2DView.java
 @@ -656,7 +656,7 @@ public class WalletCard2DView extends FrameLayout implements SensorEventListener
@@ -30705,7 +30729,7 @@ index 6e097674876fe465b16e26905823e9dd30194440..39940434a832908c391275901c091a25
              if (!validProjection) return;
              int save = canvas.save();
              canvas.concat(projection);
-@@ -694,6 +694,41 @@ public class WalletCard2DView extends FrameLayout implements SensorEventListener
+@@ -694,6 +694,55 @@ public class WalletCard2DView extends FrameLayout implements SensorEventListener
          }
      }
  
@@ -30744,24 +30768,39 @@ index 6e097674876fe465b16e26905823e9dd30194440..39940434a832908c391275901c091a25
 +        cardSurface.invalidate();
 +    }
 +
++    private void drawDefaultSurface(Canvas canvas) {
++        if (material != null) material.drawSurface(canvas, gradientSurface.style);
++        else canvas.drawColor(WalletGiftPalette.card2DEdgeTone(0xff088fee, gradientSurface.style));
++    }
++
++    // Same live palette, textures and lighting as the wallet, without the user's paper.
++    void drawDefaultPreview(Canvas canvas) {
++        drawDefaultSurface(canvas);
++        if (material != null) {
++            material.drawStars(canvas, cardSurface.hasCardNumber);
++            material.drawRim(canvas);
++        }
++    }
++
      private final class GradientSurface extends View {
          private float[] style;
          GradientSurface(Context context) { super(context); }
-@@ -702,7 +737,12 @@ public class WalletCard2DView extends FrameLayout implements SensorEventListener
+@@ -702,8 +751,12 @@ public class WalletCard2DView extends FrameLayout implements SensorEventListener
              super.onDraw(canvas);
              int save = canvas.save();
              canvas.scale(getWidth() / 336f, getHeight() / 205f);
 -            if (material != null) material.drawSurface(canvas, style);
+-            else canvas.drawColor(WalletGiftPalette.card2DEdgeTone(0xff088fee, style));
 +            if (paperPending && !backFacing) {
 +                canvas.drawColor(0xff354058);
 +            } else if (wallpaper != null && !backFacing) {
 +                canvas.drawBitmap(wallpaper, null, paperRect, paperPaint);
 +                canvas.drawColor(0x38020b20);
-+            } else if (material != null) material.drawSurface(canvas, style);
-             else canvas.drawColor(WalletGiftPalette.card2DEdgeTone(0xff088fee, style));
++            } else drawDefaultSurface(canvas);
              canvas.restoreToCount(save);
          }
-@@ -720,9 +760,9 @@ public class WalletCard2DView extends FrameLayout implements SensorEventListener
+     }
+@@ -720,9 +773,9 @@ public class WalletCard2DView extends FrameLayout implements SensorEventListener
              super.onDraw(canvas);
              int save = canvas.save();
              canvas.scale(getWidth() / 336f, getHeight() / 205f);
@@ -30774,10 +30813,10 @@ index 6e097674876fe465b16e26905823e9dd30194440..39940434a832908c391275901c091a25
          }
      }
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletCardComponent.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletCardComponent.java
-index 3d18eedaa0488958e22b935af3cc9d84d2352403..15844d32f28790b762649877c2636ea9ff9ddd9c 100644
+index 3d18eedaa0488958e22b935af3cc9d84d2352403..d41254ca2a78b13a20fca7cc2aca37ffed76a342 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletCardComponent.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/WalletCardComponent.java
-@@ -75,6 +75,60 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
+@@ -75,6 +75,64 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
      private final Matrix targetTransformMatrix = new Matrix();
      private final Matrix inverseTargetTransformMatrix = new Matrix();
      private View cardView;
@@ -30820,6 +30859,10 @@ index 3d18eedaa0488958e22b935af3cc9d84d2352403..15844d32f28790b762649877c2636ea9
 +        paperRefresh.run();
 +    }
 +
++    void drawDefaultPreview(Canvas canvas) {
++        ((WalletCard2DView) cardView).drawDefaultPreview(canvas);
++    }
++
 +    void applyPaper(android.graphics.Bitmap b) {
 +        paperRequest++;
 +        setPaper(b);
@@ -30838,7 +30881,7 @@ index 3d18eedaa0488958e22b935af3cc9d84d2352403..15844d32f28790b762649877c2636ea9
      private FrameLayout frontFace;
      private OnClickListener cardClickListener;
      private final TextView cardHolderView;
-@@ -362,7 +416,7 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
+@@ -362,7 +420,7 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
          cardNumberPaint.setTextSize(9.7f * scale * px);
          cardNumberPaint.setTextAlign(Paint.Align.CENTER);
          // Same ink as the 2D and 3D engraving.
@@ -30847,7 +30890,7 @@ index 3d18eedaa0488958e22b935af3cc9d84d2352403..15844d32f28790b762649877c2636ea9
                  : WalletGiftPalette.cardNumberColor(stickerStyle));
          final Paint.FontMetrics metrics = cardNumberPaint.getFontMetrics();
          final float baseline = -(metrics.ascent + metrics.descent) * .5f, gap = 5.6f * scale * px;
-@@ -485,7 +539,13 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
+@@ -485,7 +543,13 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
      }
  
      void whenMaterialReady(Runnable action) {
@@ -30862,7 +30905,7 @@ index 3d18eedaa0488958e22b935af3cc9d84d2352403..15844d32f28790b762649877c2636ea9
          else action.run();
      }
  
-@@ -620,6 +680,8 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
+@@ -620,6 +684,8 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
          if (parent != null) {
              parent.setTranslationZ(0.0f);
          }
