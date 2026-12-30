@@ -46,13 +46,11 @@ export default async function (m) {
   const tip = t('Чат можна видалити. Не блокуйте бота, щоб зберігати наступні зміни.',
     'Чат можно удалить. Не блокируйте бота, чтобы сохранять следующие изменения.',
     'You can delete this chat. Keep the bot unblocked to save future changes.');
-  const help = t('Змінюйте оформлення у SKgram. Імена NFT, банери, фони карток, галочки, порядок подарунків та ID публікуються в ',
-    'Меняйте оформление в SKgram. Имена NFT, баннеры, фоны карт, галочки, порядок подарков и ID публикуются в ',
-    'Edit in SKgram. NFT usernames, banners, card backgrounds, badges, gift order and IDs are public in ') + channel +
+  const help = t('Змінюйте оформлення у SKgram.','Меняйте оформление в SKgram.','Customize your profile in SKgram.') +
     '\n\n/c — ' + t('скинути порядок подарунків','сбросить порядок подарков','reset gift order') +
     '\n/status — ' + t('перевірити підключення','проверить подключение','check connection') + '\n\n' + tip;
   const raw = (m.document ? m.caption || '' : m.text || '').trim()
-    .replace(/^(\/\w+)@Skgramwallet_bot(?=\s|$)/i, '$1');
+    .replace(/^(\/\w+)@SkgramSetting_bot(?=\s|$)/i, '$1');
   const cmd = raw.split(/\s/)[0].toLowerCase();
   const busy = t('Повторіть спробу за хвилину.', 'Попробуйте через минуту.', 'Try again in a minute.');
   const failed = t('Не вдалося підтвердити публікацію.', 'Не удалось подтвердить публикацию.', 'Could not confirm publication.');

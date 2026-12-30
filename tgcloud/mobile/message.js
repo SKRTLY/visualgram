@@ -20,8 +20,8 @@ const t=(u,s,e)=>a.language_code?.startsWith('uk')?u:a.language_code?.startsWith
 const say=text=>api.sendMessage({chat_id:id,text}),ch={chat_id:c,disable_notification:true};
 const member=user_id=>api.getChatMember({chat_id:c,user_id});
 const tip=t('Чат можна видалити. Не блокуйте бота.','Чат можно удалить. Не блокируйте бота.','You can delete this chat. Keep the bot unblocked.');
-const help=t('Оформлення, NFT-ім’я та ID публікуються в ','Оформление, NFT-имя и ID публикуются в ','Designs, NFT usernames and IDs are public in ')+c+'\n/c — '+t('скинути порядок подарунків','сбросить порядок подарков','reset gift order')+'\n/status — '+t('стан','статус','status')+'\n\n'+tip;
-const x=(d?m.caption||'':m.text||'').trim().replace(/^(\/\w+)@Skgramwallet_bot(?=\s|$)/i,'$1');
+const help=t('Змінюйте оформлення у SKgram.','Меняйте оформление в SKgram.','Customize your profile in SKgram.')+'\n/c — '+t('скинути порядок подарунків','сбросить порядок подарков','reset gift order')+'\n/status — '+t('стан','статус','status')+'\n\n'+tip;
+const x=(d?m.caption||'':m.text||'').trim().replace(/^(\/\w+)@SkgramSetting_bot(?=\s|$)/i,'$1');
 const ver='SKgram v30';
 let posted=false;
 try{

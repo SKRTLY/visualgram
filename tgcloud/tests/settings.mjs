@@ -50,7 +50,7 @@ assert.equal(posts.get(2).caption,'#SKgramCard5678');
 const data='12345678abcdefgh';
 await submit(3,'/skgram_order_v2 '+data);
 assert.equal(posts.get(3).text,'#SKgramOrder5678 3 '+data);
-await submit(4,'/c');
+await submit(4,'/c@SkgramSetting_bot');
 assert.equal(posts.get(4).text,'#SKgramOrder5678 4 0000000000000000');
 await submit(3,'/skgram_order_v2 '+data);
 assert.equal((await inline({id:'q',from:{id:1},query:'skorder2 5678'})).results[0].input_message_content.message_text,
