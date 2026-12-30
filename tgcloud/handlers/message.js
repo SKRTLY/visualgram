@@ -30,186 +30,138 @@ function isCard(bytes) {
   return false;
 }
 
-const version = 'SKgram v27';
+const version = 'SKgram v28';
 const code = e => e?.code || e?.error_code || 'SDK';
 
 export default async function (m) {
   const uid = m.from?.id;
   if (!Number.isSafeInteger(uid) || uid <= 0 || m.from.is_bot ||
+      !Number.isSafeInteger(m.message_id) || m.message_id <= 0 ||
       m.chat?.type !== 'private' || m.chat.id !== uid ||
       m.sender_chat || m.via_bot || m.business_connection_id) return;
   const target = {chat_id: channel, disable_notification: true};
   const lang = (m.from.language_code || 'en').toLowerCase().split(/[-_]/)[0];
   const t = (uk, ru, en) => lang === 'uk' ? uk : lang === 'ru' ? ru : en;
   const reply = text => api.sendMessage({chat_id: uid, text});
-  const command = (m.text || '').trim().split(/\s/)[0].split('@')[0].toLowerCase();
-  if (command === '/ping') return reply(version + ' • OK');
-  const help = t('Відкрийте редактор банера або картки у SKgram і натисніть «Зберегти». Фон і Telegram ID будуть публічними в ',
-    'Откройте редактор баннера или карты в SKgram и нажмите «Сохранить». Фон и Telegram ID будут публичными в ',
-    'Open the banner or card editor in SKgram and tap Save. The background and Telegram ID will be public in ') + channel;
-  let stage = 'RATE';
-  try {
-    await processCard(m, uid, target, t, reply, command, help, value => { stage = value; });
-  } catch (error) {
-    console.warn(version, stage, code(error), error?.method || '');
-    const wait = error?.parameters?.retry_after;
-    await reply(version + ' • ' + stage + ' ' + code(error) + (wait ? ' • ' + wait + ' s' : '') +
-      '\n' + t('Перевірте /status або зверніться до @skrtly.',
-      'Проверьте /status или обратитесь к @skrtly.', 'Check /status or contact @skrtly.'));
-  }
-}
-
-async function processCard(m, uid, target, t, reply, cmd, help, step) {
-  const banner = m.caption === '/skgram_banner_v1' || (!m.document && cmd === '/skgram_banner_reset_v1');
-  const fileName = banner ? 'SKgram-banner.png' : 'SKgram-card.png';
-  const prompt = banner ? t('Банер оновлено. Чат можна видалити, бота не блокуйте.',
-    'Баннер обновлён. Чат можно удалить, бота не блокируйте.',
-    'Banner updated. You can delete this chat without blocking the bot.') : t('Картку оновлено. ', 'Карта обновлена. ', 'Card updated. ') + t('Будь ласка, видаліть чат із цим ботом, але не блокуйте його. Він потрібен для оновлення картки.',
-    'Пожалуйста, удалите чат с этим ботом, но не блокируйте его. Он нужен для обновления карты.',
-    'Please delete this chat, but do not block the bot. You need it to update your card.');
-  const busy = t('Спробуйте зберегти ще раз за хвилину.', 'Повторите сохранение через минуту.', 'Try saving again in a minute.');
-  if (cmd === '/status' || cmd === '/start' || cmd === '/connect') {
-    step('BOT');
-    const me = await api.getMe();
-    step('CHANNEL');
-    const rights = await api.getChatMember({chat_id: channel, user_id: me.id});
-    if (!rights.can_post_messages) return reply(version + ' • POST_OFF • ' + channel);
-    if (cmd !== '/connect') return reply(version + ' • @' + me.username + ' • ' + channel + ' • POST_OK\n' + help);
-    step('OWNER');
-    const owner = await api.getChatMember({chat_id:channel,user_id:uid});
-    if (owner.status !== 'creator') return reply('OWNER_ONLY');
-    step('CONNECT');
-    await api.sendMessage({...target, text: '#SKgramRelayV1 @' + me.username + ' ' + me.id});
-    return reply('Канал підключено. Залиш службовий допис у каналі.');
-  }
-  const count = await cache.incr('flood:' + uid, 1, {ttl: 60});
-  if (count > 8) return count === 9 ? reply(busy) : undefined;
-  if (m.forward_origin) return reply('FORWARDED • ' + help);
-  const clean = cmd === '/clean' && /^\/clean(?:@[a-zA-Z0-9_]+)?$/i.test((m.text || '').trim());
-  if (clean || cmd === '/skgram_order_v1' || cmd === '/skgram_order_v2') {
-    const data = (m.text || '').split(' ')[1] || '';
-    if (!Number.isSafeInteger(m.message_id) || m.message_id <= 0 || (!clean && (m.text !== cmd + ' ' + data || data.length < 16 || data.length > 3840 ||
-        data.length % 8 !== 0 || /[^A-Za-z0-9_-]/.test(data))))
-      return reply('ORDER_FORMAT');
-    const key = 'order:v2:' + uid;
-    const lock = 'lock:' + key;
-    step('ORDER_LOCK');
-    if (!await cache.add(lock, m.message_id, {ttl: 30})) return reply(busy);
-    try {
-      step('ORDER_STATE');
-      const previous = await kv.get(key, {consistent: true});
-      if (previous && previous.request >= m.message_id) return;
-      if (!clean && !await cache.add('rate:' + key, true, {ttl: 10})) return reply(busy);
-      if (clean) {
-        step('ORDER_CLEAN');
-        // Versioned reset. Old v23 clients also render this as native order.
-        await kv.set(key, {request:m.message_id, data:'0000000000000000'});
-        return await reply(t('Порядок подарунків скинуто. SKgram покаже їх у порядку Telegram.',
-          'Порядок подарков сброшен. SKgram покажет их в порядке Telegram.',
-          'Gift order reset. SKgram will use the Telegram order.'));
-      }
-      step('ORDER_SAVE');
-      await kv.set(key, {request:m.message_id, data});
-      step('ORDER_REPLY');
-      return await reply(t('Порядок подарунків оновлено у SKgram.',
-        'Порядок подарков обновлён в SKgram.', 'Gift order updated in SKgram.'));
-    } finally {
-      try { if (await cache.get(lock) === m.message_id) await cache.delete(lock); }
-      catch { console.warn('Order unlock failed'); }
-    }
-  }
-  const tag = (banner ? '#SKgramBanner' : '#SKgramCard') + uid;
-  const doc = m.document;
-  const command = (doc ? m.caption || '' : m.text || '').trim().replace(/\s+/g,' ');
-  const reset = banner ? !doc && command === '/skgram_banner_reset_v1' : !doc && /^\/skgram_reset_v1(?: cleanup)?$/.test(command);
-  const cleanup = command.endsWith(' cleanup');
-  if (!reset && (!doc || (banner ? command !== '/skgram_banner_v1' : !/^\/skgram_publish_v1(?: cleanup)?$/.test(command))))
-    return reply((doc ? 'CAPTION' : 'DOCUMENT') + ' • ' + help);
-  if (doc && (!doc.file_id || doc.file_size > 4194304)) return reply('FILE • PNG 1008×615 • max 4 MiB');
+  const tip = t('Чат можна видалити. Не блокуйте бота, щоб зберігати наступні зміни.',
+    'Чат можно удалить. Не блокируйте бота, чтобы сохранять следующие изменения.',
+    'You can delete this chat. Keep the bot unblocked to save future changes.');
+  const help = t('Змінюйте оформлення у SKgram. Банери, фони карток, галочки, порядок подарунків та ID публікуються в ',
+    'Меняйте оформление в SKgram. Баннеры, фоны карт, галочки, порядок подарков и ID публикуются в ',
+    'Edit in SKgram. Banners, card backgrounds, badges, gift order and IDs are public in ') + channel +
+    '\n\n/c — ' + t('скинути порядок подарунків','сбросить порядок подарков','reset gift order') +
+    '\n/status — ' + t('перевірити підключення','проверить подключение','check connection') + '\n\n' + tip;
+  const raw = (m.document ? m.caption || '' : m.text || '').trim()
+    .replace(/^(\/\w+)@Skgramwallet_bot(?=\s|$)/i, '$1');
+  const cmd = raw.split(/\s/)[0].toLowerCase();
+  const busy = t('Повторіть спробу за хвилину.', 'Попробуйте через минуту.', 'Try again in a minute.');
   const failed = t('Не вдалося підтвердити публікацію.', 'Не удалось подтвердить публикацию.', 'Could not confirm publication.');
-  step('LOCK');
-  // Keys are derived only from the verified private sender. Never trust a caption as a post ID.
-  const stateKey = (banner ? 'banner:v1:' : 'card:v15:') + uid;
-  const lock = 'lock:' + stateKey;
-  const delivery = 'delivery:' + uid + ':' + m.message_id;
-  if (!await cache.add(lock, m.message_id, {ttl: 90})) return reply(busy);
+  let published = false;
   try {
-    step("STATE");
-    const old = await kv.get(stateKey, {consistent: true});
-    if (old && old.request === m.message_id) {
-      if (!old.notified) {
-        await reply(prompt);
-        await kv.set(stateKey, {...old, notified:true});
-      }
-      return;
+    if (m.forward_origin) return reply(help);
+    const count = await cache.incr('flood:' + uid, 1, {ttl:60});
+    if (count > 12) return count === 13 ? reply(busy) : undefined;
+    if (cmd === '/start' || cmd === '/help') return reply(help);
+    if (cmd === '/ping') return reply(version + ' • OK');
+    if (cmd === '/status' || cmd === '/connect') {
+      const me = await api.getMe();
+      const rights = await api.getChatMember({chat_id:channel,user_id:me.id});
+      if (!rights.can_post_messages) return reply(version + ' • POST_OFF • ' + channel);
+      if (cmd === '/status') return reply(version + ' • @' + me.username + ' • POST_OK\n' + channel);
+      const owner = await api.getChatMember({chat_id:channel,user_id:uid});
+      if (owner.status !== 'creator') return reply(help);
+      await api.sendMessage({...target,text:'#SKgramRelayV1 @' + me.username + ' ' + me.id});
+      return reply(t('Канал підключено.','Канал подключён.','Channel connected.'));
     }
-    if (old && old.request > m.message_id) return reply('STALE • ' + busy);
-    if (!await cache.add(delivery, true, {ttl: 600})) return;
-    step('MEMBER');
+    const doc = m.document;
+    const banner = doc ? raw === '/skgram_banner_v1' : raw === '/skgram_banner_reset_v1';
+    const card = doc ? /^\/skgram_publish_v1(?: cleanup)?$/.test(raw) : /^\/skgram_reset_v1(?: cleanup)?$/.test(raw);
+    const clean = !doc && /^\/c$/i.test(raw);
+    const order = !doc && (clean || /^\/skgram_order_v[12] /.test(raw));
+    const badges = !doc && cmd === '/skgram_badges_v1';
+    if (!banner && !card && !order && !badges) return reply(help);
+    const key = badges ? 'badges:v1' : (order ? 'order:v2:' : banner ? 'banner:v1:' : 'card:v15:') + uid;
+    const lock = 'lock:' + key;
+    if (!await cache.add(lock,m.message_id,{ttl:90})) return reply(busy);
     try {
-      const member = await api.getChatMember({chat_id: channel, user_id: uid});
-      if (member.status === 'kicked') return reply('RESTRICTED • ' + failed);
-    } catch (e) {
-      if (!/USER_NOT_PARTICIPANT|user is not a member/i.test(e.description || '')) throw e;
-    }
-    let file;
-    if (!reset) {
-      step('DOWNLOAD');
-      const bytes = await api.getFileContent(doc.file_id);
-      if (!isCard(bytes)) return reply('PNG • 1008×615 • ' + help);
-      // SKgram readers require the exact filename and MIME in the channel.
-      file = () => doc.file_name === fileName && doc.mime_type === 'image/png'
-        ? doc.file_id : new InputFile(bytes, fileName, {type:'image/png'});
-    }
-    step('POST');
-    const now = Math.floor(Date.now()/1000);
-    let post;
-    // A channel post older than the deletion window can still have its media replaced.
-    if (!reset && old && !old.reset && old.id > 0 && now-old.date >= 47*3600) {
-      try {
-        post = await api.editMessageMedia({chat_id:channel, message_id:old.id,
-          media:{type:'document',media:file(),caption:tag}});
-      } catch (error) {
-        if (/message is not modified/i.test(error.description || error.message || '')) {
-          post = {message_id:old.id,date:old.date};
-        } else if (!/not found|can.t be edited|message_id_invalid/i.test(error.description || error.message || '')) {
-          throw error;
+      let member;
+      try { member = await api.getChatMember({chat_id:channel,user_id:uid}); }
+      catch (e) {
+        if (badges || !/USER_NOT_PARTICIPANT|user is not a member/i.test(e.description || '')) throw e;
+      }
+      if (member?.status === 'kicked' || (badges && member?.status !== 'creator')) return reply(help);
+      const old = await kv.get(key,{consistent:true});
+      if (old && old.request > m.message_id) return;
+      let text, data, prompt, file;
+      if (order) {
+        data = clean ? '0000000000000000' : raw.slice(cmd.length+1);
+        if (data.length<16 || data.length>3840 || data.length%8 || /[^A-Za-z0-9_-]/.test(data)) return reply(help);
+        text = '#SKgramOrder' + uid + ' ' + m.message_id + ' ' + data;
+        prompt = clean ? t('Порядок подарунків скинуто.','Порядок подарков сброшен.','Gift order reset.')
+                       : t('Порядок подарунків збережено.','Порядок подарков сохранён.','Gift order saved.');
+      } else if (badges) {
+        const lines = raw.split('\n');
+        if (lines.shift() !== '/skgram_badges_v1' || lines[0] !== '# SKgram badges' || raw.length>4050) return reply(help);
+        const ids = new Set();
+        for (const line of lines.slice(1)) {
+          const row = /^([1-9]\d{3,14}) ([1-9]\d?)(?: (.{1,300}))?$/.exec(line);
+          if (!row || Number(row[2])>53 || ids.has(row[1])) return reply(help);
+          ids.add(row[1]);
+        }
+        text = lines.join('\n');
+        prompt = t('Галочки оновлено.','Галочки обновлены.','Badges updated.');
+      } else {
+        const tag = (banner ? '#SKgramBanner' : '#SKgramCard') + uid;
+        text = tag + (doc ? '' : ' reset');
+        prompt = banner ? t('Банер оновлено.','Баннер обновлён.','Banner updated.')
+                        : t('Фон картки оновлено.','Фон карты обновлён.','Card background updated.');
+        if (doc && old?.request !== m.message_id) {
+          if (!doc.file_id || doc.file_size>4194304) return reply('PNG • 1008×615 • max 4 MiB');
+          const bytes = await api.getFileContent(doc.file_id);
+          if (!isCard(bytes)) return reply('PNG • 1008×615 • max 4 MiB');
+          const name = banner ? 'SKgram-banner.png' : 'SKgram-card.png';
+          file = () => doc.file_name === name && doc.mime_type === 'image/png'
+            ? doc.file_id : new InputFile(bytes,name,{type:'image/png'});
         }
       }
-    }
-    if (!post) post = reset
-      ? await api.sendMessage({...target, text: tag + ' reset'})
-      : await api.sendDocument({...target, document: file(), caption: tag});
-    if (!Number.isSafeInteger(post.message_id) || post.message_id<=0) return reply(failed);
-    const previous = old ? [...(old.pending || []), {id:old.id,date:old.date}] : [];
-    const state = {id:post.message_id,date:post.date || now,reset,request:m.message_id,
-      notified:false,pending:previous.filter(x=>x.id>0 && x.id!==post.message_id && now-x.date<172800).slice(-4)};
-    let stored=false;
-    try { await kv.set(stateKey,state); stored=true; } catch { console.warn('Card state write failed'); }
-    // A successful upload must not be reported as failed because a separate DM or deletion failed.
-    try {
-      await reply(prompt);
-      state.notified=true;
-    } catch (error) {
-      console.warn('Card reply failed',code(error) || error.type);
-      if (!error.parameters?.retry_after && code(error)!==403) {
-        try { await reply(prompt); state.notified=true; } catch { console.warn('Card reply retry failed'); }
+      let state = old;
+      if (!old || old.request !== m.message_id) {
+        const now = Math.floor(Date.now()/1000);
+        let post;
+        if (old?.id>0 && (badges || (file && !old.reset && now-old.date>=47*3600))) {
+          const ref = {chat_id:channel,message_id:old.id};
+          try {
+            post = badges ? await api.editMessageText({...ref,text,link_preview_options:{is_disabled:true}})
+              : await api.editMessageMedia({...ref,media:{type:'document',media:file(),caption:text}});
+          } catch (e) {
+            const why = e.description || e.message || '';
+            if (/message is not modified/i.test(why)) post = {message_id:old.id,date:old.date};
+            else if (!/not found|can.t be edited|message_id_invalid/i.test(why)) throw e;
+          }
+        }
+        if (!post) post = file ? await api.sendDocument({...target,document:file(),caption:text})
+          : await api.sendMessage({...target,text,link_preview_options:{is_disabled:true}});
+        if (!Number.isSafeInteger(post?.message_id) || post.message_id<=0) return reply(failed);
+        published = true;
+        state = {id:post.message_id,date:post.date||now,request:m.message_id,notified:false,reset:clean||(!doc&&!badges&&!order)};
+        if (order) state.data=data;
+        await kv.set(key,state);
+        if (old?.id>0 && old.id!==state.id && now-old.date<172800) {
+          try { await api.deleteMessage({chat_id:channel,message_id:old.id}); } catch {}
+        }
       }
-    }
-    if (cleanup && state.notified) {
-      try { await api.deleteMessage({chat_id:uid,message_id:m.message_id}); } catch {}
-    }
-    if (stored) {
-      const pending=[];
-      for (const item of state.pending) {
-        try { await api.deleteMessage({chat_id:channel,message_id:item.id}); }
-        catch { pending.push(item); console.warn('Previous card deletion failed'); }
+      if (!state.notified) {
+        await reply('✅ ' + prompt + '\n\n' + tip);
+        try { await kv.set(key,{...state,notified:true}); } catch {}
       }
-      state.pending=pending;
-      try { await kv.set(stateKey,state); } catch { console.warn('Card state update failed'); }
+      if (card && raw.endsWith(' cleanup')) {
+        try { await api.deleteMessage({chat_id:uid,message_id:m.message_id}); } catch {}
+      }
+    } finally {
+      try { if (await cache.get(lock)===m.message_id) await cache.delete(lock); } catch {}
     }
-  } finally {
-    try { if (await cache.get(lock) === m.message_id) await cache.delete(lock); }
-    catch { console.warn('Lock will expire'); }
+  } catch (e) {
+    console.warn(version,code(e),e.method || '');
+    if (!published) await reply(failed + ' /status');
   }
 }

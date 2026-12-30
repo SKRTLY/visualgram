@@ -7656,10 +7656,10 @@ index 0000000000000000000000000000000000000000..8c470662201135a27e04e0f083b2d1dc
 +}
 diff --git a/TMessagesProj/src/main/java/org/telegram/messenger/mod/ModRegistry.java b/TMessagesProj/src/main/java/org/telegram/messenger/mod/ModRegistry.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..c5cf23fc242aa0f6ac4b21e5741cca24ec6a4016
+index 0000000000000000000000000000000000000000..69950cc7ab3b7f0fb3a05d2d1283b27fc3949f94
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/messenger/mod/ModRegistry.java
-@@ -0,0 +1,687 @@
+@@ -0,0 +1,580 @@
 +package org.telegram.messenger.mod;
 +
 +import android.content.Context;
@@ -7673,7 +7673,6 @@ index 0000000000000000000000000000000000000000..c5cf23fc242aa0f6ac4b21e5741cca24
 +import org.telegram.messenger.UserConfig;
 +import org.telegram.messenger.Utilities;
 +import org.telegram.tgnet.ConnectionsManager;
-+import org.telegram.tgnet.TLObject;
 +import org.telegram.tgnet.TLRPC;
 +
 +import java.util.ArrayList;
@@ -7685,25 +7684,10 @@ index 0000000000000000000000000000000000000000..c5cf23fc242aa0f6ac4b21e5741cca24
 +import java.util.regex.Matcher;
 +import java.util.regex.Pattern;
 +
-+/**
-+ * The list of badges that everybody with the app sees, no chat with the owner needed.
-+ *
-+ * The list lives in one message of a small public channel that the owner's app creates by itself
-+ * (its name comes from the owner's id, see channelName). Every app reads that message with the
-+ * Telegram account that is logged in, so there are no tokens and no other servers:
-+ * - the last list that was read is kept on the phone and is used at once when the app starts;
-+ * - when the app is opened it asks the channel again (at most once a minute) and redraws the names;
-+ * - when the owner gives or takes away a badge, the owner's app edits that message.
-+ * Before the first reading the list of the build (BAKED, the file badges.txt) is used.
-+ * The value in capitals is filled in by the build workflow.
-+ */
++/** Shared badge list. Only the bot publishes the owner’s changes. */
 +public class ModRegistry {
 +
 +    private static final String BAKED = "@@SK_BADGES@@";
-+    /** Public name of the owner's own channel (secret BADGES_CHANNEL), empty if the app should make its own. */
-+    private static final String CUSTOM_CHANNEL = "@@SK_CHANNEL@@";
-+    private static final Pattern NAME = Pattern.compile("^[A-Za-z][A-Za-z0-9_]{4,31}$");
-+
 +    private static final String PREFS = "mod_registry";
 +    private static final String HEADER = "# SKgram badges";
 +    private static final long INTERVAL = 60 * 1000L;
@@ -7728,10 +7712,6 @@ index 0000000000000000000000000000000000000000..c5cf23fc242aa0f6ac4b21e5741cca24
 +
 +    private interface Done {
 +        void done(String error);
-+    }
-+
-+    private interface Reply {
-+        void reply(TLObject response, TLRPC.TL_error error);
 +    }
 +
 +    private static final class Found {
@@ -7841,19 +7821,8 @@ index 0000000000000000000000000000000000000000..c5cf23fc242aa0f6ac4b21e5741cca24
 +
 +    // ---- the channel ------------------------------------------------------------------------------
 +
-+    /**
-+     * The public name of the channel with the list: the channel of the owner from the secret
-+     * BADGES_CHANNEL, or else a name made from the owner's id. null if this build has no owner.
-+     */
 +    public static String channelName() {
-+        final long owner = ModOwner.firstOwnerId();
-+        if (owner <= 0) {
-+            return null;
-+        }
-+        if (NAME.matcher(CUSTOM_CHANNEL).matches()) {
-+            return CUSTOM_CHANNEL;
-+        }
-+        return "skg" + owner + "_list";
++        return "skg1400632244_list";
 +    }
 +
 +    public static boolean hasChannel() {
@@ -8144,7 +8113,7 @@ index 0000000000000000000000000000000000000000..c5cf23fc242aa0f6ac4b21e5741cca24
 +        final TreeMap<Long, String> upserts = new TreeMap<>();
 +        final HashSet<Long> removes = new HashSet<>();
 +        if (design > 0) {
-+            final String oneLine = text == null ? "" : text.replace('\n', ' ').trim();
++            final String oneLine = text == null ? "" : text.replace('\r', ' ').replace('\n', ' ').trim();
 +            upserts.put(userId, design + (oneLine.length() == 0 ? "" : " " + oneLine));
 +        } else {
 +            removes.add(userId);
@@ -8197,9 +8166,9 @@ index 0000000000000000000000000000000000000000..c5cf23fc242aa0f6ac4b21e5741cca24
 +        try {
 +            publishOnce(account, upserts, removes, error -> {
 +                if (error == null) {
-+                    toast(ModStrings.t("Галочки опубліковано: усі з SKgram побачать їх, щойно відкриють застосунок.",
-+                            "Галочки опубликованы: все с SKgram увидят их, как только откроют приложение.",
-+                            "Badges published: everybody with SKgram sees them as soon as they open the app."));
++                    toast(ModStrings.t("Список надіслано. Перевірте відповідь бота.",
++                            "Список отправлен. Проверьте ответ бота.",
++                            "List sent. Check the bot’s reply."));
 +                } else {
 +                    toast(ModStrings.t("Не вдалося опублікувати: ", "Не удалось опубликовать: ", "Could not publish: ") + describe(error));
 +                }
@@ -8229,58 +8198,9 @@ index 0000000000000000000000000000000000000000..c5cf23fc242aa0f6ac4b21e5741cca24
 +        resolve(account, name, (chat, error) -> {
 +            if (chat != null) {
 +                write(account, chat, upserts, removes, done);
-+            } else if (error != null && (error.startsWith("USERNAME_NOT_OCCUPIED") || error.startsWith("USERNAME_INVALID"))) {
-+                create(account, name, (created, error2) -> {
-+                    if (created != null) {
-+                        write(account, created, upserts, removes, done);
-+                    } else {
-+                        done.done(error2);
-+                    }
-+                });
 +            } else {
-+                done.done(error);
++                done.done(error==null?"CHANNEL":error);
 +            }
-+        });
-+    }
-+
-+    /** The channel does not exist yet: create it and give it the public name. */
-+    private static void create(final int account, final String name, final Result<TLRPC.Chat> result) {
-+        final TLRPC.TL_channels_createChannel req = new TLRPC.TL_channels_createChannel();
-+        req.broadcast = true;
-+        req.title = "SKgram badges";
-+        req.about = "Service channel of SKgram: the list of badges. Please do not delete it.";
-+        ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> {
-+            if (!(response instanceof TLRPC.Updates)) {
-+                result.done(null, errorText(error));
-+                return;
-+            }
-+            final TLRPC.Updates updates = (TLRPC.Updates) response;
-+            MessagesController.getInstance(account).processUpdates(updates, false);
-+            final TLRPC.Chat chat = updates.chats.isEmpty() ? null : updates.chats.get(0);
-+            if (chat == null) {
-+                result.done(null, "ERROR");
-+                return;
-+            }
-+            final TLRPC.TL_channels_updateUsername rename = new TLRPC.TL_channels_updateUsername();
-+            rename.channel = MessagesController.getInputChannel(chat);
-+            rename.username = name;
-+            ConnectionsManager.getInstance(account).sendRequest(rename, (response2, error2) -> {
-+                if (response2 instanceof TLRPC.TL_boolTrue) {
-+                    cachedChat = chat;
-+                    cachedAccount = account;
-+                    result.done(chat, null);
-+                } else {
-+                    // no public name, no use for the channel: remove it again
-+                    final TLRPC.TL_channels_deleteChannel delete = new TLRPC.TL_channels_deleteChannel();
-+                    delete.channel = MessagesController.getInputChannel(chat);
-+                    ConnectionsManager.getInstance(account).sendRequest(delete, (response3, error3) -> {
-+                        if (response3 instanceof TLRPC.Updates) {
-+                            MessagesController.getInstance(account).processUpdates((TLRPC.Updates) response3, false);
-+                        }
-+                    });
-+                    result.done(null, errorText(error2));
-+                }
-+            });
 +        });
 +    }
 +
@@ -8315,35 +8235,8 @@ index 0000000000000000000000000000000000000000..c5cf23fc242aa0f6ac4b21e5741cca24
 +                done.done(null);
 +                return;
 +            }
-+            final Reply finish = (response, error2) -> {
-+                final boolean ok = response instanceof TLRPC.Updates;
-+                if (ok) {
-+                    MessagesController.getInstance(account).processUpdates((TLRPC.Updates) response, false);
-+                }
-+                if (ok || errorText(error2).startsWith("MESSAGE_NOT_MODIFIED")) {
-+                    apply(text);
-+                    done.done(null);
-+                } else {
-+                    done.done(errorText(error2));
-+                }
-+            };
-+            if (found.id != 0) {
-+                final TLRPC.TL_messages_editMessage req = new TLRPC.TL_messages_editMessage();
-+                req.peer = MessagesController.getInputPeer(chat);
-+                req.id = found.id;
-+                req.message = text;
-+                req.flags |= 2048;
-+                req.no_webpage = true;
-+                ConnectionsManager.getInstance(account).sendRequest(req, (response, error2) -> finish.reply(response, error2));
-+            } else {
-+                final TLRPC.TL_messages_sendMessage req = new TLRPC.TL_messages_sendMessage();
-+                req.peer = MessagesController.getInputPeer(chat);
-+                req.message = text;
-+                req.random_id = Utilities.random.nextLong();
-+                req.no_webpage = true;
-+                req.silent = true;
-+                ConnectionsManager.getInstance(account).sendRequest(req, (response, error2) -> finish.reply(response, error2));
-+            }
++            org.telegram.ui.Wallet.CardStudio.sendBadgeList(account,text,
++                ()->done.done(null),()->done.done("BOT_UNAVAILABLE"));
 +        });
 +    }
 +}
@@ -17751,7 +17644,7 @@ index 4d611fbd42e97cc2b7e3b4e0bca5918beaf6c724..3edd5a29a61559c328b8bd053630d4ef
                  }
                  if (item.collapsed) { // checkable
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Gifts/ProfileGiftsContainer.java b/TMessagesProj/src/main/java/org/telegram/ui/Gifts/ProfileGiftsContainer.java
-index 6d54093773f44d548b92ff231b72c63cea707851..af5645f324da37a8acf28eab033a0f54759dd59a 100644
+index 6d54093773f44d548b92ff231b72c63cea707851..ad2d422d743cc589d71217afefe6de0b442706bc 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Gifts/ProfileGiftsContainer.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Gifts/ProfileGiftsContainer.java
 @@ -65,6 +65,8 @@ import org.telegram.messenger.MessagesController;
@@ -18167,13 +18060,16 @@ index 6d54093773f44d548b92ff231b72c63cea707851..af5645f324da37a8acf28eab033a0f54
                  final ItemOptions o = ItemOptions.makeOptions(parent.fragment, view, true);
                  parent.currentMenu = o;
                  if (parent.collections.isMine() && (isCollection || parent.collections.getCollections().size() > 0 || true)) {
-@@ -910,6 +1081,13 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+@@ -910,6 +1081,16 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
                      });
                      o.addGap();
                  }
 +                if (!isCollection && !reordering && GiftOrder.visible(savedStarGift)
 +                        && orderOwner() == UserConfig.getInstance(currentAccount).getClientUserId()) {
 +                    o.add(R.drawable.tabs_reorder, t("Порядок у SKgram · через бота", "Порядок в SKgram · через бота", "Arrange in SKgram via bot"), () -> {
++                        notice(t("При збереженні бот опублікує ID і порядок подарунків у @skg1400632244_list. Скидання — /c.",
++                            "При сохранении бот опубликует ID и порядок подарков в @skg1400632244_list. Сброс — /c.",
++                            "Saving publishes your ID and gift order in @skg1400632244_list. Reset with /c."));
 +                        preparing = true;
 +                        loadOrderPage();
 +                    });
@@ -18181,7 +18077,7 @@ index 6d54093773f44d548b92ff231b72c63cea707851..af5645f324da37a8acf28eab033a0f54
                  if (savedStarGift.gift instanceof TL_stars.TL_starGiftUnique) {
                      if (parent.canReorder() && !isCollection && (!savedStarGift.unsaved || !savedStarGift.pinned_to_top)) {
                          o.add(savedStarGift.pinned_to_top ? R.drawable.msg_unpin : R.drawable.msg_pin, savedStarGift.pinned_to_top ? getString(R.string.Gift2Unpin) : getString(R.string.Gift2Pin), () -> {
-@@ -1110,6 +1288,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+@@ -1110,6 +1291,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
          } else {
              this.list.resetFilters();
          }
@@ -18189,7 +18085,7 @@ index 6d54093773f44d548b92ff231b72c63cea707851..af5645f324da37a8acf28eab033a0f54
          this.list.load();
          this.resourcesProvider = resourcesProvider;
  
-@@ -1784,13 +1963,13 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
+@@ -1784,13 +1966,13 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
          NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.updateInterfaces);
          final Page currentPage = getCurrentPage();
          if (currentPage != null) {
@@ -23008,7 +22904,7 @@ index a08be666111a93141abd5fe7da11ba844d402635..df36f26f8bc42e67b2e0902acb4aa39f
          setScaleY(lerp(1, 1.019f, factor));
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ModBadgeDialog.java b/TMessagesProj/src/main/java/org/telegram/ui/ModBadgeDialog.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..919d2590b23acc1ca95ee4b4696b838729b91cf4
+index 0000000000000000000000000000000000000000..c45364a33bfaf351d67b91d73aa0b6106348fa6e
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/ModBadgeDialog.java
 @@ -0,0 +1,148 @@
@@ -23080,9 +22976,9 @@ index 0000000000000000000000000000000000000000..919d2590b23acc1ca95ee4b4696b8387
 +        final TextView hint = new TextView(context);
 +        hint.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
 +        hint.setTextColor(Theme.getColor(Theme.key_dialogTextGray2));
-+        hint.setText(ModStrings.t("Галочку побачать усі, хто має SKgram, коли відкриють застосунок: список зберігається в службовому каналі, який застосунок створює сам. Оберіть малюнок:",
-+                "Галочку увидят все, у кого есть SKgram, когда откроют приложение: список хранится в служебном канале, который приложение создаёт само. Выберите рисунок:",
-+                "Everybody who has SKgram will see this badge when they open the app: the list is kept in a service channel that the app creates by itself. Choose a picture:"));
++        hint.setText(ModStrings.t("Бот опублікує ID, галочку та її текст у @skg1400632244_list. Виберіть дизайн.",
++                "Бот опубликует ID, галочку и её текст в @skg1400632244_list. Выберите дизайн.",
++                "The bot will publish the ID, badge and text in @skg1400632244_list. Choose a design."));
 +        content.addView(hint, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 +
 +        final DesignCell[] cells = new DesignCell[ModBadges.DESIGN_COUNT + 1];
@@ -23115,7 +23011,7 @@ index 0000000000000000000000000000000000000000..919d2590b23acc1ca95ee4b4696b8387
 +        final TextView textLabel = new TextView(context);
 +        textLabel.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
 +        textLabel.setTextColor(Theme.getColor(Theme.key_dialogTextGray2));
-+        textLabel.setText(ModStrings.t("Текст, який з'явиться, коли ви натиснете на галочку (в інших людей буде стандартний):", "Текст, который появится, когда вы нажмёте на галочку (у других людей будет стандартный):", "Text that appears when you tap the badge (other people see a standard one):"));
++        textLabel.setText(ModStrings.t("Публічний текст галочки","Публичный текст галочки","Public badge text"));
 +        final LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 +        labelParams.topMargin = dp(12);
 +        content.addView(textLabel, labelParams);
@@ -29156,10 +29052,10 @@ index 3985d89ad7df03d2d82e5df47b9b1450ad397e32..4b0ef8407ae66dcb4bd18ef44dde709f
              req1.last_name = user.last_name = lastNameEdit.getText().toString();
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardPost.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardPost.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..58addd0aceca798c1d0d806576f516c5cda77cbc
+index 0000000000000000000000000000000000000000..6ac31496cd05f3f7e02450a8a3cfd73674e6c45e
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardPost.java
-@@ -0,0 +1,512 @@
+@@ -0,0 +1,457 @@
 +package org.telegram.ui.Wallet;
 +
 +import android.graphics.Bitmap;
@@ -29224,24 +29120,7 @@ index 0000000000000000000000000000000000000000..58addd0aceca798c1d0d806576f516c5
 +        Target(TLRPC.User user){bot=user;}
 +    }
 +    interface Destination {void accept(Target target);}
-+    static final java.util.regex.Pattern RELAY=java.util.regex.Pattern.compile(
-+            "#SKgramRelayV1 @([A-Za-z][A-Za-z0-9_]{4,31}) ([1-9][0-9]{0,16})");
-+    static String relayMarker(long channel,TLRPC.messages_Messages page){
-+        String marker=null;
-+        int latest=0;
-+        for(TLRPC.Message m:page.messages){
-+            if(m!=null && m.peer_id!=null && m.peer_id.channel_id==channel && m.id>latest &&
-+                    m.message!=null && RELAY.matcher(m.message).matches()){
-+                marker=m.message;latest=m.id;
-+            }
-+        }
-+        return marker;
-+    }
 +    interface Page {void accept(TLRPC.messages_Messages page);}
-+    // Use history when the hashtag has not reached the Telegram search index yet.
-+    private static void recent(int account,TLRPC.Chat chat,Page done){
-+        recent(account,chat,32,done);
-+    }
 +    // A visible card and the foreground timer can request the same history.
 +    // Share only outstanding requests from the same Telegram session.
 +    private static final java.util.Map<String,java.util.ArrayList<Page>> pendingPages=new java.util.HashMap<>();
@@ -29270,18 +29149,17 @@ index 0000000000000000000000000000000000000000..58addd0aceca798c1d0d806576f516c5
 +            complete.accept(page instanceof TLRPC.messages_Messages?(TLRPC.messages_Messages)page:null);
 +        }));
 +    }
-+    static final String BANNER_BOT="Skgramwallet_bot";
-+    static void destination(int account,boolean banner,Destination done){
-+        if(!banner){destination(account,done);return;}
++    static final String SETTINGS_BOT="Skgramwallet_bot";
++    static void destination(int account,Destination done){
 +        TLRPC.TL_contacts_resolveUsername req=new TLRPC.TL_contacts_resolveUsername();
-+        req.username=BANNER_BOT;
++        req.username=SETTINGS_BOT;
 +        Handler ui=new Handler(Looper.getMainLooper());
 +        ConnectionsManager.getInstance(account).sendRequest(req,(response,error)->ui.post(()->{
 +            if(error==null && response instanceof TLRPC.TL_contacts_resolvedPeer){
 +                TLRPC.TL_contacts_resolvedPeer peer=(TLRPC.TL_contacts_resolvedPeer)response;
 +                for(TLRPC.User bot:peer.users){
 +                    if(peer.peer!=null && peer.peer.user_id==bot.id && bot.id>0 && bot.bot && !bot.deleted &&
-+                            BANNER_BOT.equalsIgnoreCase(bot.username)){
++                            SETTINGS_BOT.equalsIgnoreCase(bot.username)){
 +                        MessagesController.getInstance(account).putUser(bot,false);
 +                        done.accept(new Target(bot));return;
 +                    }
@@ -29289,43 +29167,6 @@ index 0000000000000000000000000000000000000000..58addd0aceca798c1d0d806576f516c5
 +            }
 +            done.accept(null);
 +        }));
-+    }
-+    static void destination(int account,Destination done){
-+        Handler ui=new Handler(Looper.getMainLooper());
-+        resolve(account,true,chat->{
-+            if(chat==null){done.accept(null);return;}
-+            Page verify=page->{
-+                String text=page==null?null:relayMarker(chat.id,page);
-+                java.util.regex.Matcher m=RELAY.matcher(text==null?"":text);
-+                if(!m.matches()){done.accept(null);return;}
-+                long botId=Long.parseLong(m.group(2));
-+                TLRPC.TL_contacts_resolveUsername lookup=new TLRPC.TL_contacts_resolveUsername();
-+                lookup.username=m.group(1);
-+                ConnectionsManager.getInstance(account).sendRequest(lookup,(response,failure)->ui.post(()->{
-+                    if(response instanceof TLRPC.TL_contacts_resolvedPeer){
-+                        TLRPC.TL_contacts_resolvedPeer peer=(TLRPC.TL_contacts_resolvedPeer)response;
-+                        for(TLRPC.User user:peer.users){
-+                            if(peer.peer!=null && peer.peer.user_id==botId && user.id==botId && user.bot &&
-+                                    !user.deleted && lookup.username.equalsIgnoreCase(user.username)){
-+                                MessagesController.getInstance(account).putUser(user,false);
-+                                done.accept(new Target(user));return;
-+                            }
-+                        }
-+                    }
-+                    done.accept(null);
-+                }));
-+            };
-+            TLRPC.TL_messages_search q=new TLRPC.TL_messages_search();
-+            q.peer=MessagesController.getInputPeer(chat);
-+            q.q="#SKgramRelayV1";
-+            q.filter=new TLRPC.TL_inputMessagesFilterEmpty();
-+            q.limit=10;
-+            ConnectionsManager.getInstance(account).sendRequest(q,(answer,error)->ui.post(()->{
-+                TLRPC.messages_Messages page=answer instanceof TLRPC.messages_Messages?(TLRPC.messages_Messages)answer:null;
-+                if(page!=null && relayMarker(chat.id,page)!=null)verify.accept(page);
-+                else recent(account,chat,verify);
-+            }));
-+        });
 +    }
 +    static boolean enqueue(int account,long uid,Target target,File png,boolean banner){
 +        if(uid<=0 || UserConfig.getInstance(account).getClientUserId()!=uid ||
@@ -29674,10 +29515,10 @@ index 0000000000000000000000000000000000000000..58addd0aceca798c1d0d806576f516c5
 +}
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardStudio.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardStudio.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..73b8e47a2b930eea3a3e324bf64de1980ebce14a
+index 0000000000000000000000000000000000000000..5fab1705b4a59fdf95538910967bffa491e20da2
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardStudio.java
-@@ -0,0 +1,1077 @@
+@@ -0,0 +1,1093 @@
 +package org.telegram.ui.Wallet;
 +
 +import android.app.Activity;
@@ -30236,7 +30077,7 @@ index 0000000000000000000000000000000000000000..73b8e47a2b930eea3a3e324bf64de198
 +        ((TextView)titleView).setTextSize(18);
 +        top.addView(titleView,new LinearLayout.LayoutParams(0,-2,1));
 +        TextView details=button(top,"ⓘ",()->new ModPanel(a,t("Публікація","Публикация","Publication"),true)
-+                .note((banner?"@"+CardPost.BANNER_BOT+"\n":"")+t("Бот публікує фон і Telegram ID у відкритому каналі @",
++                .note(("@"+CardPost.SETTINGS_BOT+"\n")+t("Бот публікує фон і Telegram ID у відкритому каналі @",
 +                        "Бот публикует фон и Telegram ID в открытом канале @",
 +                        "The bot publishes the background and Telegram ID in the public channel @")+CardPost.CHANNEL)
 +                .note(banner?t("Попередні публікації можуть залишитись у каналі.","Старые записи могут остаться в канале.","Older posts may remain public."):t("Після публікації бот спробує видалити запит із чату. Старі дописи можуть залишитись.",
@@ -30400,14 +30241,30 @@ index 0000000000000000000000000000000000000000..73b8e47a2b930eea3a3e324bf64de198
 +                "Не удалось отправить боту. Проверьте подключение.",
 +                "Could not send to the bot. Check your connection."));
 +    }
++    public static void sendBadgeList(int account,String list, Runnable sent,Runnable failed){
++        CardPost.destination(account,target->{
++            long viewer=UserConfig.getInstance(account).getClientUserId();
++            if(target==null || viewer<=0 || viewer!=org.telegram.messenger.mod.ModOwner.firstOwnerId()){
++                failed.run();return;
++            }
++            TLRPC.TL_messages_sendMessage req=new TLRPC.TL_messages_sendMessage();
++            req.peer=MessagesController.getInputPeer(target.bot);
++            req.message="/skgram_badges_v1\n"+list;
++            req.random_id=org.telegram.messenger.Utilities.random.nextLong();
++            req.no_webpage=true;
++            req.silent=true;
++            ConnectionsManager.getInstance(account).sendRequest(req,(response,error)->
++                org.telegram.messenger.AndroidUtilities.runOnUIThread(()->{
++                    if(error==null && response!=null && UserConfig.getInstance(account).getClientUserId()==viewer)sent.run();
++                    else failed.run();
++                }));
++        });
++    }
 +    private void sync(Bitmap art,int account,long edit){
-+        CardPost.destination(account,banner,target->{
++        CardPost.destination(account,target->{
 +            if(!currentEdit(account,edit))return;
 +            if(target==null){
-+                if(banner){notice(t("Бот недоступний. Відкрийте @","Бот недоступен. Откройте @","Bot unavailable. Open @")+CardPost.BANNER_BOT);return;}
-+                notice(t("Не знайдено бота каналу. Перевірте /connect.",
-+                    "Бот канала не найден. Проверьте /connect.",
-+                    "Channel bot not found. Check /connect."));
++                notice(t("Бот недоступний. Відкрийте @","Бот недоступен. Откройте @","Bot unavailable. Open @")+CardPost.SETTINGS_BOT);
 +                return;
 +            }
 +            publish(art,account,target,edit);
@@ -47536,10 +47393,10 @@ index bc4d48b39edea0344b0d2d5595c0dca91e256a87..998b6c148d72cb52b81af22aac59b142
  RELEASE_KEY_ALIAS=androidkey
 diff --git a/tgcloud/handlers/message.js b/tgcloud/handlers/message.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..04a5c9af126a7117e4b07f336f2e5805db6f39cf
+index 0000000000000000000000000000000000000000..3bcd27076f606f256556e823a074af45637f1711
 --- /dev/null
 +++ b/tgcloud/handlers/message.js
-@@ -0,0 +1,215 @@
+@@ -0,0 +1,167 @@
 +// BotFather > Serverless > Handlers > message. Use a dedicated bot.
 +// Grant only Post Messages in the channel. The channel creator sends /connect once.
 +import { api, cache, kv, InputFile } from 'sdk';
@@ -47572,195 +47429,147 @@ index 0000000000000000000000000000000000000000..04a5c9af126a7117e4b07f336f2e5805
 +  return false;
 +}
 +
-+const version = 'SKgram v27';
++const version = 'SKgram v28';
 +const code = e => e?.code || e?.error_code || 'SDK';
 +
 +export default async function (m) {
 +  const uid = m.from?.id;
 +  if (!Number.isSafeInteger(uid) || uid <= 0 || m.from.is_bot ||
++      !Number.isSafeInteger(m.message_id) || m.message_id <= 0 ||
 +      m.chat?.type !== 'private' || m.chat.id !== uid ||
 +      m.sender_chat || m.via_bot || m.business_connection_id) return;
 +  const target = {chat_id: channel, disable_notification: true};
 +  const lang = (m.from.language_code || 'en').toLowerCase().split(/[-_]/)[0];
 +  const t = (uk, ru, en) => lang === 'uk' ? uk : lang === 'ru' ? ru : en;
 +  const reply = text => api.sendMessage({chat_id: uid, text});
-+  const command = (m.text || '').trim().split(/\s/)[0].split('@')[0].toLowerCase();
-+  if (command === '/ping') return reply(version + ' • OK');
-+  const help = t('Відкрийте редактор банера або картки у SKgram і натисніть «Зберегти». Фон і Telegram ID будуть публічними в ',
-+    'Откройте редактор баннера или карты в SKgram и нажмите «Сохранить». Фон и Telegram ID будут публичными в ',
-+    'Open the banner or card editor in SKgram and tap Save. The background and Telegram ID will be public in ') + channel;
-+  let stage = 'RATE';
-+  try {
-+    await processCard(m, uid, target, t, reply, command, help, value => { stage = value; });
-+  } catch (error) {
-+    console.warn(version, stage, code(error), error?.method || '');
-+    const wait = error?.parameters?.retry_after;
-+    await reply(version + ' • ' + stage + ' ' + code(error) + (wait ? ' • ' + wait + ' s' : '') +
-+      '\n' + t('Перевірте /status або зверніться до @skrtly.',
-+      'Проверьте /status или обратитесь к @skrtly.', 'Check /status or contact @skrtly.'));
-+  }
-+}
-+
-+async function processCard(m, uid, target, t, reply, cmd, help, step) {
-+  const banner = m.caption === '/skgram_banner_v1' || (!m.document && cmd === '/skgram_banner_reset_v1');
-+  const fileName = banner ? 'SKgram-banner.png' : 'SKgram-card.png';
-+  const prompt = banner ? t('Банер оновлено. Чат можна видалити, бота не блокуйте.',
-+    'Баннер обновлён. Чат можно удалить, бота не блокируйте.',
-+    'Banner updated. You can delete this chat without blocking the bot.') : t('Картку оновлено. ', 'Карта обновлена. ', 'Card updated. ') + t('Будь ласка, видаліть чат із цим ботом, але не блокуйте його. Він потрібен для оновлення картки.',
-+    'Пожалуйста, удалите чат с этим ботом, но не блокируйте его. Он нужен для обновления карты.',
-+    'Please delete this chat, but do not block the bot. You need it to update your card.');
-+  const busy = t('Спробуйте зберегти ще раз за хвилину.', 'Повторите сохранение через минуту.', 'Try saving again in a minute.');
-+  if (cmd === '/status' || cmd === '/start' || cmd === '/connect') {
-+    step('BOT');
-+    const me = await api.getMe();
-+    step('CHANNEL');
-+    const rights = await api.getChatMember({chat_id: channel, user_id: me.id});
-+    if (!rights.can_post_messages) return reply(version + ' • POST_OFF • ' + channel);
-+    if (cmd !== '/connect') return reply(version + ' • @' + me.username + ' • ' + channel + ' • POST_OK\n' + help);
-+    step('OWNER');
-+    const owner = await api.getChatMember({chat_id:channel,user_id:uid});
-+    if (owner.status !== 'creator') return reply('OWNER_ONLY');
-+    step('CONNECT');
-+    await api.sendMessage({...target, text: '#SKgramRelayV1 @' + me.username + ' ' + me.id});
-+    return reply('Канал підключено. Залиш службовий допис у каналі.');
-+  }
-+  const count = await cache.incr('flood:' + uid, 1, {ttl: 60});
-+  if (count > 8) return count === 9 ? reply(busy) : undefined;
-+  if (m.forward_origin) return reply('FORWARDED • ' + help);
-+  const clean = cmd === '/clean' && /^\/clean(?:@[a-zA-Z0-9_]+)?$/i.test((m.text || '').trim());
-+  if (clean || cmd === '/skgram_order_v1' || cmd === '/skgram_order_v2') {
-+    const data = (m.text || '').split(' ')[1] || '';
-+    if (!Number.isSafeInteger(m.message_id) || m.message_id <= 0 || (!clean && (m.text !== cmd + ' ' + data || data.length < 16 || data.length > 3840 ||
-+        data.length % 8 !== 0 || /[^A-Za-z0-9_-]/.test(data))))
-+      return reply('ORDER_FORMAT');
-+    const key = 'order:v2:' + uid;
-+    const lock = 'lock:' + key;
-+    step('ORDER_LOCK');
-+    if (!await cache.add(lock, m.message_id, {ttl: 30})) return reply(busy);
-+    try {
-+      step('ORDER_STATE');
-+      const previous = await kv.get(key, {consistent: true});
-+      if (previous && previous.request >= m.message_id) return;
-+      if (!clean && !await cache.add('rate:' + key, true, {ttl: 10})) return reply(busy);
-+      if (clean) {
-+        step('ORDER_CLEAN');
-+        // Versioned reset. Old v23 clients also render this as native order.
-+        await kv.set(key, {request:m.message_id, data:'0000000000000000'});
-+        return await reply(t('Порядок подарунків скинуто. SKgram покаже їх у порядку Telegram.',
-+          'Порядок подарков сброшен. SKgram покажет их в порядке Telegram.',
-+          'Gift order reset. SKgram will use the Telegram order.'));
-+      }
-+      step('ORDER_SAVE');
-+      await kv.set(key, {request:m.message_id, data});
-+      step('ORDER_REPLY');
-+      return await reply(t('Порядок подарунків оновлено у SKgram.',
-+        'Порядок подарков обновлён в SKgram.', 'Gift order updated in SKgram.'));
-+    } finally {
-+      try { if (await cache.get(lock) === m.message_id) await cache.delete(lock); }
-+      catch { console.warn('Order unlock failed'); }
-+    }
-+  }
-+  const tag = (banner ? '#SKgramBanner' : '#SKgramCard') + uid;
-+  const doc = m.document;
-+  const command = (doc ? m.caption || '' : m.text || '').trim().replace(/\s+/g,' ');
-+  const reset = banner ? !doc && command === '/skgram_banner_reset_v1' : !doc && /^\/skgram_reset_v1(?: cleanup)?$/.test(command);
-+  const cleanup = command.endsWith(' cleanup');
-+  if (!reset && (!doc || (banner ? command !== '/skgram_banner_v1' : !/^\/skgram_publish_v1(?: cleanup)?$/.test(command))))
-+    return reply((doc ? 'CAPTION' : 'DOCUMENT') + ' • ' + help);
-+  if (doc && (!doc.file_id || doc.file_size > 4194304)) return reply('FILE • PNG 1008×615 • max 4 MiB');
++  const tip = t('Чат можна видалити. Не блокуйте бота, щоб зберігати наступні зміни.',
++    'Чат можно удалить. Не блокируйте бота, чтобы сохранять следующие изменения.',
++    'You can delete this chat. Keep the bot unblocked to save future changes.');
++  const help = t('Змінюйте оформлення у SKgram. Банери, фони карток, галочки, порядок подарунків та ID публікуються в ',
++    'Меняйте оформление в SKgram. Баннеры, фоны карт, галочки, порядок подарков и ID публикуются в ',
++    'Edit in SKgram. Banners, card backgrounds, badges, gift order and IDs are public in ') + channel +
++    '\n\n/c — ' + t('скинути порядок подарунків','сбросить порядок подарков','reset gift order') +
++    '\n/status — ' + t('перевірити підключення','проверить подключение','check connection') + '\n\n' + tip;
++  const raw = (m.document ? m.caption || '' : m.text || '').trim()
++    .replace(/^(\/\w+)@Skgramwallet_bot(?=\s|$)/i, '$1');
++  const cmd = raw.split(/\s/)[0].toLowerCase();
++  const busy = t('Повторіть спробу за хвилину.', 'Попробуйте через минуту.', 'Try again in a minute.');
 +  const failed = t('Не вдалося підтвердити публікацію.', 'Не удалось подтвердить публикацию.', 'Could not confirm publication.');
-+  step('LOCK');
-+  // Keys are derived only from the verified private sender. Never trust a caption as a post ID.
-+  const stateKey = (banner ? 'banner:v1:' : 'card:v15:') + uid;
-+  const lock = 'lock:' + stateKey;
-+  const delivery = 'delivery:' + uid + ':' + m.message_id;
-+  if (!await cache.add(lock, m.message_id, {ttl: 90})) return reply(busy);
++  let published = false;
 +  try {
-+    step("STATE");
-+    const old = await kv.get(stateKey, {consistent: true});
-+    if (old && old.request === m.message_id) {
-+      if (!old.notified) {
-+        await reply(prompt);
-+        await kv.set(stateKey, {...old, notified:true});
-+      }
-+      return;
++    if (m.forward_origin) return reply(help);
++    const count = await cache.incr('flood:' + uid, 1, {ttl:60});
++    if (count > 12) return count === 13 ? reply(busy) : undefined;
++    if (cmd === '/start' || cmd === '/help') return reply(help);
++    if (cmd === '/ping') return reply(version + ' • OK');
++    if (cmd === '/status' || cmd === '/connect') {
++      const me = await api.getMe();
++      const rights = await api.getChatMember({chat_id:channel,user_id:me.id});
++      if (!rights.can_post_messages) return reply(version + ' • POST_OFF • ' + channel);
++      if (cmd === '/status') return reply(version + ' • @' + me.username + ' • POST_OK\n' + channel);
++      const owner = await api.getChatMember({chat_id:channel,user_id:uid});
++      if (owner.status !== 'creator') return reply(help);
++      await api.sendMessage({...target,text:'#SKgramRelayV1 @' + me.username + ' ' + me.id});
++      return reply(t('Канал підключено.','Канал подключён.','Channel connected.'));
 +    }
-+    if (old && old.request > m.message_id) return reply('STALE • ' + busy);
-+    if (!await cache.add(delivery, true, {ttl: 600})) return;
-+    step('MEMBER');
++    const doc = m.document;
++    const banner = doc ? raw === '/skgram_banner_v1' : raw === '/skgram_banner_reset_v1';
++    const card = doc ? /^\/skgram_publish_v1(?: cleanup)?$/.test(raw) : /^\/skgram_reset_v1(?: cleanup)?$/.test(raw);
++    const clean = !doc && /^\/c$/i.test(raw);
++    const order = !doc && (clean || /^\/skgram_order_v[12] /.test(raw));
++    const badges = !doc && cmd === '/skgram_badges_v1';
++    if (!banner && !card && !order && !badges) return reply(help);
++    const key = badges ? 'badges:v1' : (order ? 'order:v2:' : banner ? 'banner:v1:' : 'card:v15:') + uid;
++    const lock = 'lock:' + key;
++    if (!await cache.add(lock,m.message_id,{ttl:90})) return reply(busy);
 +    try {
-+      const member = await api.getChatMember({chat_id: channel, user_id: uid});
-+      if (member.status === 'kicked') return reply('RESTRICTED • ' + failed);
-+    } catch (e) {
-+      if (!/USER_NOT_PARTICIPANT|user is not a member/i.test(e.description || '')) throw e;
-+    }
-+    let file;
-+    if (!reset) {
-+      step('DOWNLOAD');
-+      const bytes = await api.getFileContent(doc.file_id);
-+      if (!isCard(bytes)) return reply('PNG • 1008×615 • ' + help);
-+      // SKgram readers require the exact filename and MIME in the channel.
-+      file = () => doc.file_name === fileName && doc.mime_type === 'image/png'
-+        ? doc.file_id : new InputFile(bytes, fileName, {type:'image/png'});
-+    }
-+    step('POST');
-+    const now = Math.floor(Date.now()/1000);
-+    let post;
-+    // A channel post older than the deletion window can still have its media replaced.
-+    if (!reset && old && !old.reset && old.id > 0 && now-old.date >= 47*3600) {
-+      try {
-+        post = await api.editMessageMedia({chat_id:channel, message_id:old.id,
-+          media:{type:'document',media:file(),caption:tag}});
-+      } catch (error) {
-+        if (/message is not modified/i.test(error.description || error.message || '')) {
-+          post = {message_id:old.id,date:old.date};
-+        } else if (!/not found|can.t be edited|message_id_invalid/i.test(error.description || error.message || '')) {
-+          throw error;
++      let member;
++      try { member = await api.getChatMember({chat_id:channel,user_id:uid}); }
++      catch (e) {
++        if (badges || !/USER_NOT_PARTICIPANT|user is not a member/i.test(e.description || '')) throw e;
++      }
++      if (member?.status === 'kicked' || (badges && member?.status !== 'creator')) return reply(help);
++      const old = await kv.get(key,{consistent:true});
++      if (old && old.request > m.message_id) return;
++      let text, data, prompt, file;
++      if (order) {
++        data = clean ? '0000000000000000' : raw.slice(cmd.length+1);
++        if (data.length<16 || data.length>3840 || data.length%8 || /[^A-Za-z0-9_-]/.test(data)) return reply(help);
++        text = '#SKgramOrder' + uid + ' ' + m.message_id + ' ' + data;
++        prompt = clean ? t('Порядок подарунків скинуто.','Порядок подарков сброшен.','Gift order reset.')
++                       : t('Порядок подарунків збережено.','Порядок подарков сохранён.','Gift order saved.');
++      } else if (badges) {
++        const lines = raw.split('\n');
++        if (lines.shift() !== '/skgram_badges_v1' || lines[0] !== '# SKgram badges' || raw.length>4050) return reply(help);
++        const ids = new Set();
++        for (const line of lines.slice(1)) {
++          const row = /^([1-9]\d{3,14}) ([1-9]\d?)(?: (.{1,300}))?$/.exec(line);
++          if (!row || Number(row[2])>53 || ids.has(row[1])) return reply(help);
++          ids.add(row[1]);
++        }
++        text = lines.join('\n');
++        prompt = t('Галочки оновлено.','Галочки обновлены.','Badges updated.');
++      } else {
++        const tag = (banner ? '#SKgramBanner' : '#SKgramCard') + uid;
++        text = tag + (doc ? '' : ' reset');
++        prompt = banner ? t('Банер оновлено.','Баннер обновлён.','Banner updated.')
++                        : t('Фон картки оновлено.','Фон карты обновлён.','Card background updated.');
++        if (doc && old?.request !== m.message_id) {
++          if (!doc.file_id || doc.file_size>4194304) return reply('PNG • 1008×615 • max 4 MiB');
++          const bytes = await api.getFileContent(doc.file_id);
++          if (!isCard(bytes)) return reply('PNG • 1008×615 • max 4 MiB');
++          const name = banner ? 'SKgram-banner.png' : 'SKgram-card.png';
++          file = () => doc.file_name === name && doc.mime_type === 'image/png'
++            ? doc.file_id : new InputFile(bytes,name,{type:'image/png'});
 +        }
 +      }
-+    }
-+    if (!post) post = reset
-+      ? await api.sendMessage({...target, text: tag + ' reset'})
-+      : await api.sendDocument({...target, document: file(), caption: tag});
-+    if (!Number.isSafeInteger(post.message_id) || post.message_id<=0) return reply(failed);
-+    const previous = old ? [...(old.pending || []), {id:old.id,date:old.date}] : [];
-+    const state = {id:post.message_id,date:post.date || now,reset,request:m.message_id,
-+      notified:false,pending:previous.filter(x=>x.id>0 && x.id!==post.message_id && now-x.date<172800).slice(-4)};
-+    let stored=false;
-+    try { await kv.set(stateKey,state); stored=true; } catch { console.warn('Card state write failed'); }
-+    // A successful upload must not be reported as failed because a separate DM or deletion failed.
-+    try {
-+      await reply(prompt);
-+      state.notified=true;
-+    } catch (error) {
-+      console.warn('Card reply failed',code(error) || error.type);
-+      if (!error.parameters?.retry_after && code(error)!==403) {
-+        try { await reply(prompt); state.notified=true; } catch { console.warn('Card reply retry failed'); }
++      let state = old;
++      if (!old || old.request !== m.message_id) {
++        const now = Math.floor(Date.now()/1000);
++        let post;
++        if (old?.id>0 && (badges || (file && !old.reset && now-old.date>=47*3600))) {
++          const ref = {chat_id:channel,message_id:old.id};
++          try {
++            post = badges ? await api.editMessageText({...ref,text,link_preview_options:{is_disabled:true}})
++              : await api.editMessageMedia({...ref,media:{type:'document',media:file(),caption:text}});
++          } catch (e) {
++            const why = e.description || e.message || '';
++            if (/message is not modified/i.test(why)) post = {message_id:old.id,date:old.date};
++            else if (!/not found|can.t be edited|message_id_invalid/i.test(why)) throw e;
++          }
++        }
++        if (!post) post = file ? await api.sendDocument({...target,document:file(),caption:text})
++          : await api.sendMessage({...target,text,link_preview_options:{is_disabled:true}});
++        if (!Number.isSafeInteger(post?.message_id) || post.message_id<=0) return reply(failed);
++        published = true;
++        state = {id:post.message_id,date:post.date||now,request:m.message_id,notified:false,reset:clean||(!doc&&!badges&&!order)};
++        if (order) state.data=data;
++        await kv.set(key,state);
++        if (old?.id>0 && old.id!==state.id && now-old.date<172800) {
++          try { await api.deleteMessage({chat_id:channel,message_id:old.id}); } catch {}
++        }
 +      }
-+    }
-+    if (cleanup && state.notified) {
-+      try { await api.deleteMessage({chat_id:uid,message_id:m.message_id}); } catch {}
-+    }
-+    if (stored) {
-+      const pending=[];
-+      for (const item of state.pending) {
-+        try { await api.deleteMessage({chat_id:channel,message_id:item.id}); }
-+        catch { pending.push(item); console.warn('Previous card deletion failed'); }
++      if (!state.notified) {
++        await reply('✅ ' + prompt + '\n\n' + tip);
++        try { await kv.set(key,{...state,notified:true}); } catch {}
 +      }
-+      state.pending=pending;
-+      try { await kv.set(stateKey,state); } catch { console.warn('Card state update failed'); }
++      if (card && raw.endsWith(' cleanup')) {
++        try { await api.deleteMessage({chat_id:uid,message_id:m.message_id}); } catch {}
++      }
++    } finally {
++      try { if (await cache.get(lock)===m.message_id) await cache.delete(lock); } catch {}
 +    }
-+  } finally {
-+    try { if (await cache.get(lock) === m.message_id) await cache.delete(lock); }
-+    catch { console.warn('Lock will expire'); }
++  } catch (e) {
++    console.warn(version,code(e),e.method || '');
++    if (!published) await reply(failed + ' /status');
 +  }
 +}
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/GiftOrder.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/GiftOrder.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..df58a6b1a397ad0fbb2aa4ca00d46bd528c0c61a
+index 0000000000000000000000000000000000000000..504fcec7d8234a08cf7b0657686ae0a9d6cffb55
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/GiftOrder.java
-@@ -0,0 +1,219 @@
+@@ -0,0 +1,263 @@
 +package org.telegram.ui.Wallet;
 +
 +import java.util.*;
@@ -47920,7 +47729,51 @@ index 0000000000000000000000000000000000000000..df58a6b1a397ad0fbb2aa4ca00d46bd5
 +        });
 +    }
 +
++    // Channel and inline responses use the same version: the original private request ID.
 +    private static void fetch(int account,long owner,Result result) {
++        long viewer=UserConfig.getInstance(account).getClientUserId();
++        final boolean[] finished={false};
++        Result once=(version,data)->{
++            if(finished[0] || UserConfig.getInstance(account).getClientUserId()!=viewer)return;
++            finished[0]=true;
++            result.accept(version,data);
++        };
++        Runnable fallback=()->{
++            if(!finished[0] && UserConfig.getInstance(account).getClientUserId()==viewer)
++                fetchInline(account,owner,once);
++        };
++        AndroidUtilities.runOnUIThread(fallback,4500);
++        CardPost.resolve(account,false,chat->{
++            if(finished[0] || UserConfig.getInstance(account).getClientUserId()!=viewer)return;
++            if(chat==null){AndroidUtilities.cancelRunOnUIThread(fallback);fallback.run();return;}
++            String tag="#SKgramOrder"+owner;
++            TLRPC.TL_messages_search search=new TLRPC.TL_messages_search();
++            search.peer=MessagesController.getInputPeer(chat);
++            search.q=tag;
++            search.filter=new TLRPC.TL_inputMessagesFilterEmpty();
++            search.limit=8;
++            ConnectionsManager.getInstance(account).sendRequest(search,(response,error)->AndroidUtilities.runOnUIThread(()->{
++                if(finished[0] || UserConfig.getInstance(account).getClientUserId()!=viewer)return;
++                AndroidUtilities.cancelRunOnUIThread(fallback);
++                int best=0;
++                String data="";
++                if(response instanceof TLRPC.messages_Messages){
++                    for(TLRPC.Message row:((TLRPC.messages_Messages)response).messages){
++                        if(row==null || row.peer_id==null || row.peer_id.channel_id!=chat.id || row.message==null)continue;
++                        String[] fields=row.message.split(" ",-1);
++                        if(fields.length!=3 || !fields[0].equals(tag) || !fields[1].matches("[1-9][0-9]{0,9}") ||
++                           fields[2].length()<16 || fields[2].length()>8*MAX || fields[2].length()%8!=0 ||
++                           !fields[2].matches("[A-Za-z0-9_-]+"))continue;
++                        long version=Long.parseLong(fields[1]);
++                        if(version>best && version<=Integer.MAX_VALUE){best=(int)version;data=fields[2];}
++                    }
++                }
++                if(best>0)once.accept(best,data);else fallback.run();
++            }));
++        });
++    }
++
++    private static void fetchInline(int account,long owner,Result result) {
 +        long viewer = UserConfig.getInstance(account).getClientUserId();
 +        if (owner<=0 || viewer<=0) return;
 +        relay(account,viewer,target -> {
