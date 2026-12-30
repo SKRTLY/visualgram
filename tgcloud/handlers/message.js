@@ -30,7 +30,7 @@ function isCard(bytes) {
   return false;
 }
 
-const version = 'SKgram v28';
+const version = 'SKgram v29';
 const code = e => e?.code || e?.error_code || 'SDK';
 
 export default async function (m) {
@@ -79,8 +79,9 @@ export default async function (m) {
     const clean = !doc && /^\/c$/i.test(raw);
     const order = !doc && (clean || /^\/skgram_order_v[12] /.test(raw));
     const badges = !doc && cmd === '/skgram_badges_v1';
-    if (!banner && !card && !order && !badges) return reply(help);
-    const key = badges ? 'badges:v1' : (order ? 'order:v2:' : banner ? 'banner:v1:' : 'card:v15:') + uid;
+    const style = !doc && /^\/skgram_name_v1 (reset|[12] [a-z0-9_]{1,32})$/.exec(raw);
+    if (!style && !banner && !card && !order && !badges) return reply(help);
+    const key = badges ? 'badges:v1' : (style ? 'name:v1:' : order ? 'order:v2:' : banner ? 'banner:v1:' : 'card:v15:') + uid;
     const lock = 'lock:' + key;
     if (!await cache.add(lock,m.message_id,{ttl:90})) return reply(busy);
     try {
@@ -93,7 +94,10 @@ export default async function (m) {
       const old = await kv.get(key,{consistent:true});
       if (old && old.request > m.message_id) return;
       let text, data, prompt, file;
-      if (order) {
+      if (style) {
+        text = '#SKgramName' + uid + ' ' + style[1];
+        prompt = t('Фон профілю оновлено.','Фон профиля обновлён.','Profile background updated.');
+      } else if (order) {
         data = clean ? '0000000000000000' : raw.slice(cmd.length+1);
         if (data.length<16 || data.length>3840 || data.length%8 || /[^A-Za-z0-9_-]/.test(data)) return reply(help);
         text = '#SKgramOrder' + uid + ' ' + m.message_id + ' ' + data;
@@ -143,7 +147,7 @@ export default async function (m) {
           : await api.sendMessage({...target,text,link_preview_options:{is_disabled:true}});
         if (!Number.isSafeInteger(post?.message_id) || post.message_id<=0) return reply(failed);
         published = true;
-        state = {id:post.message_id,date:post.date||now,request:m.message_id,notified:false,reset:clean||(!doc&&!badges&&!order)};
+        state = {id:post.message_id,date:post.date||now,request:m.message_id,notified:false,reset:style ? style[1]==="reset" : clean||(!doc&&!badges&&!order)};
         if (order) state.data=data;
         await kv.set(key,state);
         if (old?.id>0 && old.id!==state.id && now-old.date<172800) {

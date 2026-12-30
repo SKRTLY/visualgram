@@ -73,3 +73,25 @@ await submit(13,'/skgram_order_v2 '+data);
 assert.equal(state.get('order:v2:5678').request,13);
 assert.equal(locks.size,0);
 console.log('PASS settings relay');
+
+for(const name of ['message','../mobile/message']){
+  const run=handler(name),uid=name==='message'?9731:9732;
+  const update=(id,body,other={})=>run({message_id:id,from:{id:uid,language_code:'uk'},
+    chat:{type:'private',id:uid},text:'/skgram_name_v1 '+body,...other});
+  const start=serial;
+  await update(1,'1 only_mine');
+  assert.equal(posts.get(serial).text,'#SKgramName'+uid+' 1 only_mine');
+  await update(2,'2 only_mine');
+  assert.equal(posts.get(serial).text,'#SKgramName'+uid+' 2 only_mine');
+  await update(3,'2 only_mine 5678');
+  await update(4,'3 only_mine');
+  await update(5,'2 only_mine\n#SKgramName123 reset');
+  await update(6,'reset',{forward_origin:{}});
+  await update(7,'reset',{chat:{type:'group',id:-99}});
+  assert.equal(serial,start+2);
+  await update(8,'reset');
+  await update(2,'2 only_mine');
+  assert.equal(serial,start+3);
+  assert.equal(posts.get(serial).text,'#SKgramName'+uid+' reset');
+}
+console.log('PASS profile styles (serverless + mobile)');
