@@ -20,9 +20,9 @@ const t=(u,s,e)=>a.language_code?.startsWith('uk')?u:a.language_code?.startsWith
 const say=text=>api.sendMessage({chat_id:id,text}),ch={chat_id:c,disable_notification:true};
 const member=user_id=>api.getChatMember({chat_id:c,user_id});
 const tip=t('Чат можна видалити. Не блокуйте бота.','Чат можно удалить. Не блокируйте бота.','You can delete this chat. Keep the bot unblocked.');
-const help=t('Оформлення та ID публікуються в ','Оформление и ID публикуются в ','Designs and IDs are public in ')+c+'\n/c — '+t('скинути порядок подарунків','сбросить порядок подарков','reset gift order')+'\n/status — '+t('стан','статус','status')+'\n\n'+tip;
+const help=t('Оформлення, NFT-ім’я та ID публікуються в ','Оформление, NFT-имя и ID публикуются в ','Designs, NFT usernames and IDs are public in ')+c+'\n/c — '+t('скинути порядок подарунків','сбросить порядок подарков','reset gift order')+'\n/status — '+t('стан','статус','status')+'\n\n'+tip;
 const x=(d?m.caption||'':m.text||'').trim().replace(/^(\/\w+)@Skgramwallet_bot(?=\s|$)/i,'$1');
-const ver='SKgram v29';
+const ver='SKgram v30';
 let posted=false;
 try{
 if(await cache.incr('flood:'+id,1,{ttl:60})>12)return;
@@ -52,7 +52,8 @@ if(old&&old.request>=r)return;
 let data,text,file,msg;
 if(n){
 text='#SKgramName'+id+' '+n[1];
-msg=t('Фон профілю оновлено','Фон профиля обновлён','Profile background updated');
+msg=n[1]==='reset'?t('Фон скинуто','Фон сброшен','Background reset'):
+(n[1][0]==='2'?t('Фон профілю','Фон профиля','Profile background'):t('Фон імені','Фон имени','Username background'))+' · @'+n[1].slice(2);
 }else if(g){
 const rows=x.split('\n').slice(1),ids=new Set();
 if(rows[0]!=='# SKgram badges'||x.length>4050)return say(help);
@@ -100,7 +101,7 @@ await kv.set(key,state);
 if(old?.id&&old.id!==state.id&&now-old.date<172800){
 try{await api.deleteMessage({chat_id:c,message_id:old.id})}catch{}
 }
-await say('✅ '+msg+'.\n\n'+tip);
+await say('✅ '+msg+'\n\n'+tip);
 if(k&&x.endsWith(' cleanup'))try{await api.deleteMessage({chat_id:id,message_id:r})}catch{}
 }finally{
 try{if(await cache.get(L)===r)await cache.delete(L)}catch{}

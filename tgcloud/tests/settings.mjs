@@ -81,7 +81,9 @@ for(const name of ['message','../mobile/message']){
   const start=serial;
   await update(1,'1 only_mine');
   assert.equal(posts.get(serial).text,'#SKgramName'+uid+' 1 only_mine');
+  assert.match(replies.at(-1),/Фон імені · @only_mine/);
   await update(2,'2 only_mine');
+  assert.match(replies.at(-1),/Фон профілю · @only_mine/);
   assert.equal(posts.get(serial).text,'#SKgramName'+uid+' 2 only_mine');
   await update(3,'2 only_mine 5678');
   await update(4,'3 only_mine');
@@ -90,8 +92,23 @@ for(const name of ['message','../mobile/message']){
   await update(7,'reset',{chat:{type:'group',id:-99}});
   assert.equal(serial,start+2);
   await update(8,'reset');
+  assert.match(replies.at(-1),/Фон скинуто/);
   await update(2,'2 only_mine');
   assert.equal(serial,start+3);
   assert.equal(posts.get(serial).text,'#SKgramName'+uid+' reset');
 }
 console.log('PASS profile styles (serverless + mobile)');
+
+for (const file of ['message','../mobile/message']) {
+  const run=handler(file),uid=file==='message'?8841:8842;
+  const send=(message_id,caption,filename)=>run({message_id,from:{id:uid,language_code:'uk'},
+    chat:{type:'private',id:uid},caption,document:{file_id:filename,file_name:filename,mime_type:'image/png',file_size:png.length}});
+  await send(1,'/skgram_banner_v1','SKgram-banner.png');
+  const first=serial;
+  assert.equal(posts.get(first).caption,'#SKgramBanner'+uid);
+  await send(2,'/skgram_publish_v1 cleanup','SKgram-card.png');
+  assert.equal(posts.get(serial).caption,'#SKgramCard'+uid);
+  assert.ok(posts.has(first));
+  assert.match(replies.at(-1),/Не блокуйте/);
+}
+console.log('PASS banner + card (serverless + mobile)');

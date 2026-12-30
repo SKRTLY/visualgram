@@ -30,7 +30,7 @@ function isCard(bytes) {
   return false;
 }
 
-const version = 'SKgram v29';
+const version = 'SKgram v30';
 const code = e => e?.code || e?.error_code || 'SDK';
 
 export default async function (m) {
@@ -46,9 +46,9 @@ export default async function (m) {
   const tip = t('Чат можна видалити. Не блокуйте бота, щоб зберігати наступні зміни.',
     'Чат можно удалить. Не блокируйте бота, чтобы сохранять следующие изменения.',
     'You can delete this chat. Keep the bot unblocked to save future changes.');
-  const help = t('Змінюйте оформлення у SKgram. Банери, фони карток, галочки, порядок подарунків та ID публікуються в ',
-    'Меняйте оформление в SKgram. Баннеры, фоны карт, галочки, порядок подарков и ID публикуются в ',
-    'Edit in SKgram. Banners, card backgrounds, badges, gift order and IDs are public in ') + channel +
+  const help = t('Змінюйте оформлення у SKgram. Імена NFT, банери, фони карток, галочки, порядок подарунків та ID публікуються в ',
+    'Меняйте оформление в SKgram. Имена NFT, баннеры, фоны карт, галочки, порядок подарков и ID публикуются в ',
+    'Edit in SKgram. NFT usernames, banners, card backgrounds, badges, gift order and IDs are public in ') + channel +
     '\n\n/c — ' + t('скинути порядок подарунків','сбросить порядок подарков','reset gift order') +
     '\n/status — ' + t('перевірити підключення','проверить подключение','check connection') + '\n\n' + tip;
   const raw = (m.document ? m.caption || '' : m.text || '').trim()
@@ -96,7 +96,8 @@ export default async function (m) {
       let text, data, prompt, file;
       if (style) {
         text = '#SKgramName' + uid + ' ' + style[1];
-        prompt = t('Фон профілю оновлено.','Фон профиля обновлён.','Profile background updated.');
+        prompt = style[1]==='reset'?t('Фон скинуто','Фон сброшен','Background reset'):
+(style[1][0]==='2'?t('Фон профілю','Фон профиля','Profile background'):t('Фон імені','Фон имени','Username background'))+' · @'+style[1].slice(2);
       } else if (order) {
         data = clean ? '0000000000000000' : raw.slice(cmd.length+1);
         if (data.length<16 || data.length>3840 || data.length%8 || /[^A-Za-z0-9_-]/.test(data)) return reply(help);
