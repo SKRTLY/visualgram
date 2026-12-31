@@ -12124,15 +12124,36 @@ index 00b542738019b20da0af1855a8bbb7e6c8747b9d..50d42830d9ed68bc86d2f1082f95059c
  			}
  			items.add(UItem.asShadow(null));
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Cells/AboutLinkCell.java b/TMessagesProj/src/main/java/org/telegram/ui/Cells/AboutLinkCell.java
-index edbb2e7a2cfc19c9852adfc05719f5548b956e1a..a795a5f6bc35b37c46b447870e45d4d7c692b775 100644
+index edbb2e7a2cfc19c9852adfc05719f5548b956e1a..fea3c7ca551b61a7f19c9858d4c46ad9d13cd37f 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Cells/AboutLinkCell.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Cells/AboutLinkCell.java
-@@ -286,7 +286,7 @@ public class AboutLinkCell extends FrameLayout implements Theme.Colorable {
+@@ -275,18 +275,25 @@ public class AboutLinkCell extends FrameLayout implements Theme.Colorable {
+         View parent = (View) getParent();
+         float alpha = parent == null ? 1f : (float) Math.pow(parent.getAlpha(), 2f);
+ 
++        boolean profile = parentFragment instanceof org.telegram.ui.ProfileActivity;
++        int textSave = canvas.save();
++        if (profile && shouldExpand && showMoreTextBackgroundView.getAlpha() > 0f) {
++            // Leave the actual profile pattern visible underneath the More label.
++            canvas.clipRect(showMoreTextBackgroundView.getLeft(), showMoreTextBackgroundView.getTop(),
++                showMoreTextBackgroundView.getRight(), showMoreTextBackgroundView.getBottom(), android.graphics.Region.Op.DIFFERENCE);
++        }
+         drawText(canvas);
+-
+-        float viewAlpha = showMoreTextBackgroundView.getAlpha();
++        canvas.restoreToCount(textSave);
++        float viewAlpha = shouldExpand && showMoreTextView.getVisibility() == VISIBLE ? showMoreTextBackgroundView.getAlpha() : 0f;
+         if (viewAlpha > 0) {
+             canvas.save();
+             canvas.saveLayerAlpha(0, 0, getWidth(), getHeight(), (int) (viewAlpha * 255), Canvas.ALL_SAVE_FLAG);
+-            showMoreBackgroundDrawable.setAlpha((int) (alpha * 255));
++            showMoreBackgroundDrawable.setAlpha(profile ? 0 : (int) (alpha * 255));
+             canvas.translate(showMoreTextBackgroundView.getLeft(), showMoreTextBackgroundView.getTop());
              showMoreTextBackgroundView.draw(canvas);
              canvas.restore();
          }
 -        viewAlpha = bottomShadow.getAlpha();
-+        viewAlpha = parentFragment instanceof org.telegram.ui.ProfileActivity ? 0f : bottomShadow.getAlpha();
++        viewAlpha = profile || !shouldExpand ? 0f : bottomShadow.getAlpha();
          if (viewAlpha > 0) {
              canvas.save();
              canvas.saveLayerAlpha(0, 0, getWidth(), getHeight(), (int) (viewAlpha * 255), Canvas.ALL_SAVE_FLAG);
@@ -12578,7 +12599,7 @@ index b21d909f6e18d145aafe319260c375245c333c9b..e20977fd21993450627f6cc8575db0f2
              animateFromReplyY = lastDrawReplyY;
              changed = true;
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Cells/DialogCell.java b/TMessagesProj/src/main/java/org/telegram/ui/Cells/DialogCell.java
-index 7947ff7c4256892e0cd45e82eb1de1d0774372ad..4b01c085611a0490c450b3c28dd94ad86f5d1de0 100644
+index 7947ff7c4256892e0cd45e82eb1de1d0774372ad..912965d84f94731fd2edb11e5055f456ec077e08 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Cells/DialogCell.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Cells/DialogCell.java
 @@ -8,6 +8,8 @@
@@ -12590,7 +12611,26 @@ index 7947ff7c4256892e0cd45e82eb1de1d0774372ad..4b01c085611a0490c450b3c28dd94ad8
  import static org.telegram.messenger.AndroidUtilities.dp;
  import static org.telegram.messenger.AndroidUtilities.dpf2;
  import static org.telegram.messenger.LocaleController.getString;
-@@ -686,6 +688,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+@@ -448,6 +450,18 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+     private int currentAccount;
+     private CustomDialog customDialog;
+     private long currentDialogId;
++    private final Runnable warmProfile = () -> {
++        if (!this.isDialogCell || !isShown() || !DialogObject.isUserDialog(currentDialogId)) return;
++        TLGen_User peer = MessagesController.getInstance(currentAccount).getUser(currentDialogId);
++        if (peer != null && !peer.bot && !peer.deleted) {
++            org.telegram.ui.Wallet.ProfileBanner.hint(this, currentAccount, currentDialogId);
++        }
++    };
++    private void scheduleProfileWarmup() {
++        removeCallbacks(warmProfile);
++        org.telegram.ui.Wallet.ProfileBanner.forgetHint(this);
++        if (isAttachedToWindow() && DialogObject.isUserDialog(currentDialogId)) postDelayed(warmProfile, 240);
++    }
+     private String customMessage;
+     private int currentDialogFolderId;
+     private long currentDialogCommunityId;
+@@ -686,6 +700,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
      private StaticLayout mentionLayout;
  
      private boolean drawVerified;
@@ -12600,7 +12640,7 @@ index 7947ff7c4256892e0cd45e82eb1de1d0774372ad..4b01c085611a0490c450b3c28dd94ad8
      private boolean drawBotVerified;
      private boolean drawPremium;
      private final View emojiStatusView;
-@@ -720,7 +725,30 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+@@ -720,7 +737,30 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
      private boolean statusDrawableAnimationInProgress;
      private ValueAnimator statusDrawableAnimator;
      long lastDialogChangedTime;
@@ -12632,7 +12672,32 @@ index 7947ff7c4256892e0cd45e82eb1de1d0774372ad..4b01c085611a0490c450b3c28dd94ad8
  
      private DialogsActivity parentFragment;
  
-@@ -1304,6 +1332,19 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+@@ -813,6 +853,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+             lastStatusDrawableParams = -1;
+         }
+         currentDialogId = dialog.id;
++        scheduleProfileWarmup();
+         lastDialogChangedTime = System.currentTimeMillis();
+         isDialogCell = true;
+         if (dialog instanceof TLGen_Dialog_dialogCommunity) {
+@@ -972,6 +1013,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+     @Override
+     protected void onDetachedFromWindow() {
+         super.onDetachedFromWindow();
++        removeCallbacks(warmProfile);
++        org.telegram.ui.Wallet.ProfileBanner.forgetHint(this);
+         isSliding = false;
+         drawRevealBackground = false;
+         currentRevealProgress = 0.0f;
+@@ -1008,6 +1051,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+     @Override
+     protected void onAttachedToWindow() {
+         super.onAttachedToWindow();
++        scheduleProfileWarmup();
+         avatarImage.onAttachedToWindow();
+         for (int i = 0; i < thumbImage.length; ++i) {
+             thumbImage[i].onAttachedToWindow();
+@@ -1304,6 +1348,19 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
          if (isTransitionSupport) {
              return;
          }
@@ -12652,7 +12717,7 @@ index 7947ff7c4256892e0cd45e82eb1de1d0774372ad..4b01c085611a0490c450b3c28dd94ad8
          if (isDialogCell) {
              boolean needUpdate = updateHelper.update();
              if (!needUpdate && currentDialogFolderId == 0 && currentDialogCommunityId == 0 && encryptedChat == null) {
-@@ -1354,6 +1395,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+@@ -1354,6 +1411,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
  
          drawNameLock = false;
          drawVerified = false;
@@ -12661,7 +12726,7 @@ index 7947ff7c4256892e0cd45e82eb1de1d0774372ad..4b01c085611a0490c450b3c28dd94ad8
          drawBotVerified = false;
          drawPremium = false;
          drawForwardIcon = false;
-@@ -1571,6 +1614,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+@@ -1571,6 +1630,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                              Theme.dialogs_spamDrawable.checkText();
                          } else {
                              drawVerified = !forbidVerified && user.verified;
@@ -12671,7 +12736,7 @@ index 7947ff7c4256892e0cd45e82eb1de1d0774372ad..4b01c085611a0490c450b3c28dd94ad8
                              drawBotVerified = !forbidVerified && !UserObject.isUserSelf(user) && user.bot_verification_icon != 0;
                          }
                          drawPremium = drawScam != DRAW_SCAM_SPAM && MessagesController.getInstance(currentAccount).isPremiumUser(user) && UserConfig.getInstance(currentAccount).clientUserId != user.id && user.id != 0;
-@@ -1653,7 +1699,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+@@ -1653,7 +1715,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
              } else {
                  if (printingString != null) {
                      lastPrintString = printingString;
@@ -12681,7 +12746,7 @@ index 7947ff7c4256892e0cd45e82eb1de1d0774372ad..4b01c085611a0490c450b3c28dd94ad8
                      StatusDrawable statusDrawable = Theme.getChatStatusDrawable(printingStringType);
                      int startPadding = 0;
                      if (statusDrawable != null) {
-@@ -1666,9 +1713,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+@@ -1666,9 +1729,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                          printingStringReplaceIndex = printingString.toString().indexOf("**oo**");
                      }
                      if (printingStringReplaceIndex >= 0) {
@@ -12693,7 +12758,7 @@ index 7947ff7c4256892e0cd45e82eb1de1d0774372ad..4b01c085611a0490c450b3c28dd94ad8
                      }
  
                      typingString = spannableStringBuilder;
-@@ -1789,7 +1836,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+@@ -1789,7 +1852,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                              if (chat != null) {
                                  if (ChatObject.isChannel(chat) && !chat.megagroup) {
                                      if (chat.participants_count != 0) {
@@ -12702,7 +12767,7 @@ index 7947ff7c4256892e0cd45e82eb1de1d0774372ad..4b01c085611a0490c450b3c28dd94ad8
                                      } else {
                                          if (!ChatObject.isPublic(chat)) {
                                              messageString = getString(R.string.ChannelPrivate).toLowerCase();
-@@ -2380,7 +2427,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+@@ -2380,7 +2443,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
              }
          } else if (drawCheck2) {
              int w = Theme.dialogs_checkDrawable.getIntrinsicWidth() + dp(5);
@@ -12711,7 +12776,7 @@ index 7947ff7c4256892e0cd45e82eb1de1d0774372ad..4b01c085611a0490c450b3c28dd94ad8
              if (drawCheck1) {
                  nameWidth -= Theme.dialogs_halfCheckDrawable.getIntrinsicWidth() - dp(8);
                  if (!LocaleController.isRTL) {
-@@ -2447,6 +2494,17 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+@@ -2447,6 +2510,17 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                  nameLeft += w;
              }
          }
@@ -12729,7 +12794,7 @@ index 7947ff7c4256892e0cd45e82eb1de1d0774372ad..4b01c085611a0490c450b3c28dd94ad8
          if (drawBotVerified) {
              nameWidth -= dp(21);
          }
-@@ -2822,10 +2880,20 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+@@ -2822,10 +2896,20 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
  
          try {
              if (!TextUtils.isEmpty(typingString)) {
@@ -12751,7 +12816,7 @@ index 7947ff7c4256892e0cd45e82eb1de1d0774372ad..4b01c085611a0490c450b3c28dd94ad8
                      typingLayout = new StaticLayout(typingString, Theme.dialogs_messagePrintingPaint[paintIndex], messageWidth, Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, false);
                  }
              }
-@@ -2915,6 +2983,10 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+@@ -2915,6 +2999,10 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                  } else {
                      nameMuteLeft = (int) (nameLeft + (nameWidth - widthpx) - dp(6) - Theme.dialogs_muteDrawable.getIntrinsicWidth());
                  }
@@ -12762,7 +12827,7 @@ index 7947ff7c4256892e0cd45e82eb1de1d0774372ad..4b01c085611a0490c450b3c28dd94ad8
                  if (left == 0) {
                      if (widthpx < nameWidth) {
                          nameLeft += (nameWidth - widthpx);
-@@ -3000,6 +3072,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+@@ -3000,6 +3088,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                  }
                  if ((dialogMuted || true) || drawUnmute || drawVerified || drawPremium || drawScam != 0) {
                      nameMuteLeft = (int) (nameLeft + left + dp(6));
@@ -12772,7 +12837,7 @@ index 7947ff7c4256892e0cd45e82eb1de1d0774372ad..4b01c085611a0490c450b3c28dd94ad8
                      if (drawPremium) {
                          nameMutedIconLeft = nameMuteLeft + dp(24 + 6);
                      } else if (drawScam == DRAW_SCAM_SPAM) {
-@@ -3041,21 +3116,6 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+@@ -3041,21 +3132,6 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                  messageNameLeft -= messageNameLayout.getLineLeft(0);
              }
          }
@@ -12794,7 +12859,7 @@ index 7947ff7c4256892e0cd45e82eb1de1d0774372ad..4b01c085611a0490c450b3c28dd94ad8
          updateThumbsPosition();
      }
  
-@@ -3161,6 +3221,17 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+@@ -3161,6 +3237,17 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
              return;
          }
          float scale = 0.5f + 0.5f * alpha;
@@ -12812,7 +12877,7 @@ index 7947ff7c4256892e0cd45e82eb1de1d0774372ad..4b01c085611a0490c450b3c28dd94ad8
          if (drawClock) {
              setDrawableBounds(Theme.dialogs_clockDrawable, clockDrawLeft, checkDrawTop);
              if (alpha != 1f) {
-@@ -4377,31 +4448,6 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+@@ -4377,31 +4464,6 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                  }
                  canvas.restore();
  
@@ -12844,7 +12909,7 @@ index 7947ff7c4256892e0cd45e82eb1de1d0774372ad..4b01c085611a0490c450b3c28dd94ad8
              }
  
              if (buttonLayout != null) {
-@@ -4578,6 +4624,13 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+@@ -4578,6 +4640,13 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                  }
  
              }
@@ -12858,7 +12923,7 @@ index 7947ff7c4256892e0cd45e82eb1de1d0774372ad..4b01c085611a0490c450b3c28dd94ad8
              if (drawVerified) {
                  float y = dp(useForceThreeLines || SharedConfig.useThreeLinesLayout ? 13.5f : 16.5f);
                  if ((!(useForceThreeLines || SharedConfig.useThreeLinesLayout) || isForumCell()) && hasTags()) {
-@@ -6342,7 +6395,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+@@ -6342,7 +6411,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
  
          public float typingProgres;
          public boolean typingOutToTop;
@@ -12867,7 +12932,7 @@ index 7947ff7c4256892e0cd45e82eb1de1d0774372ad..4b01c085611a0490c450b3c28dd94ad8
          boolean waitngNewMessageFroTypingAnimation = false;
          long startWaitingTime;
  
-@@ -6405,7 +6458,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+@@ -6405,7 +6474,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
              int draftHash = draftMessage == null ? 0 : draftMessage.message.hashCode() + (draftMessage.reply_to != null ? (draftMessage.reply_to.reply_to_msg_id << 16) : 0);
              boolean hasCall = chat != null && chat.call_active && chat.call_not_empty;
              boolean translated = MessagesController.getInstance(currentAccount).getTranslateController().isTranslatingDialog(currentDialogId);
@@ -12876,7 +12941,7 @@ index 7947ff7c4256892e0cd45e82eb1de1d0774372ad..4b01c085611a0490c450b3c28dd94ad8
                      lastDrawnMessageId == messageHash &&
                      lastDrawnTranslated == translated &&
                      lastDrawnDialogId == currentDialogId &&
-@@ -6420,7 +6473,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+@@ -6420,7 +6489,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                  return false;
              }
  
@@ -12887,7 +12952,7 @@ index 7947ff7c4256892e0cd45e82eb1de1d0774372ad..4b01c085611a0490c450b3c28dd94ad8
                  typingProgres = printingType == null ? 0f : 1f;
                  waitngNewMessageFroTypingAnimation = false;
              } else {
-@@ -6438,9 +6493,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
+@@ -6438,9 +6509,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                      }
                  }
              }
@@ -17625,7 +17690,7 @@ index 1abaf9857ff5a319fd9461660347bea873e66923..2d9d93cd8a9862f327e882bd2a722680
                  }
                  if (item.collapsed) { // checkable
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Gifts/ProfileGiftsContainer.java b/TMessagesProj/src/main/java/org/telegram/ui/Gifts/ProfileGiftsContainer.java
-index 9da5d240e6c052280ef419a4eb30c08c64a8c652..73c1713fcf9c2a498073151128e7c4e6ca42557b 100644
+index 9da5d240e6c052280ef419a4eb30c08c64a8c652..5623dfad2b122764ba66b81fd920242ef80f2867 100644
 --- a/TMessagesProj/src/main/java/org/telegram/ui/Gifts/ProfileGiftsContainer.java
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Gifts/ProfileGiftsContainer.java
 @@ -65,6 +65,8 @@ import org.telegram.messenger.MessagesController;
@@ -17864,14 +17929,14 @@ index 9da5d240e6c052280ef419a4eb30c08c64a8c652..73c1713fcf9c2a498073151128e7c4e6
 +                notice(t("Список змінився. Повторіть спробу", "Список изменился. Повторите попытку", "Gifts changed. Try again"));
 +                return;
 +            }
-+            org.telegram.ui.Wallet.CardStudio.confirmSharing(getContext(), currentAccount, () -> GiftOrder.publish(currentAccount, owner, data,
++            GiftOrder.publish(currentAccount, owner, data,
 +                () -> notice(t("Бот недоступний", "Бот недоступен", "Bot unavailable")),
 +                () -> {
 +                    if (isAttachedToWindow()) {
 +                        removeCallbacks(pollOrder);
 +                        postDelayed(pollOrder, 2500);
 +                    }
-+                }));
++                });
 +        }
 +
          private ArrayList<TLGen_SavedStarGift> reorderSnapshot;
@@ -18047,7 +18112,7 @@ index 9da5d240e6c052280ef419a4eb30c08c64a8c652..73c1713fcf9c2a498073151128e7c4e6
                  }
 +                if (!isCollection && !reordering && GiftOrder.visible(savedStarGift)
 +                        && orderOwner() == UserConfig.getInstance(currentAccount).getClientUserId()) {
-+                    o.add(R.drawable.tabs_reorder, t("Порядок у SKgram · через бота", "Порядок в SKgram · через бота", "Arrange in SKgram via bot"), () -> {
++                    o.add(R.drawable.tabs_reorder, t("Порядок у SKgram · публічно з ID", "Порядок в SKgram · публично с ID", "Arrange in SKgram · public with ID"), () -> {
 +                        preparing = true;
 +                        loadOrderPage();
 +                    });
@@ -22884,10 +22949,10 @@ index a08be666111a93141abd5fe7da11ba844d402635..df36f26f8bc42e67b2e0902acb4aa39f
          setScaleY(lerp(1, 1.019f, factor));
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ModBadgeDialog.java b/TMessagesProj/src/main/java/org/telegram/ui/ModBadgeDialog.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..a4f376987f081cfded0e967356ec1619122df1e7
+index 0000000000000000000000000000000000000000..963b891ef71a32544668fb6d4f2d9b9bf9520ac9
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/ModBadgeDialog.java
-@@ -0,0 +1,149 @@
+@@ -0,0 +1,146 @@
 +package org.telegram.ui;
 +
 +import static org.telegram.messenger.AndroidUtilities.dp;
@@ -22946,9 +23011,6 @@ index 0000000000000000000000000000000000000000..a4f376987f081cfded0e967356ec1619
 +        if (context == null) {
 +            return;
 +        }
-+        org.telegram.ui.Wallet.CardStudio.confirmSharing(context, org.telegram.messenger.UserConfig.selectedAccount, () -> showEditor(context,userId,userName,onChanged));
-+    }
-+    private static void showEditor(Context context,long userId,String userName,Runnable onChanged) {
 +        final int[] selectedDesign = {Math.max(1, ModBadges.getDesign(userId))};
 +        final boolean hadBadge = ModBadges.has(userId);
 +
@@ -22959,7 +23021,7 @@ index 0000000000000000000000000000000000000000..a4f376987f081cfded0e967356ec1619
 +        final TextView hint = new TextView(context);
 +        hint.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
 +        hint.setTextColor(Theme.getColor(Theme.key_dialogTextGray2));
-+        hint.setText(ModStrings.t("Виберіть дизайн","Выберите дизайн","Choose a design"));
++        hint.setText(ModStrings.t("Публічна галочка · з ID","Публичная галочка · с ID","Public badge · includes ID"));
 +        content.addView(hint, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 +
 +        final DesignCell[] cells = new DesignCell[ModBadges.DESIGN_COUNT + 1];
@@ -23039,7 +23101,7 @@ index 0000000000000000000000000000000000000000..a4f376987f081cfded0e967356ec1619
 +}
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/ModSettingsActivity.java b/TMessagesProj/src/main/java/org/telegram/ui/ModSettingsActivity.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..7c3d0bb9c9f3b58fc90f44d35b4564454e35e3a7
+index 0000000000000000000000000000000000000000..cfe2028344e939e1080982c56036067e1b6072c1
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/ModSettingsActivity.java
 @@ -0,0 +1,1028 @@
@@ -23591,7 +23653,7 @@ index 0000000000000000000000000000000000000000..7c3d0bb9c9f3b58fc90f44d35b456445
 +                v -> ModBadgeDialog.show(context, me, UserObject.getUserName(getUserConfig().getCurrentUser()), () -> rebuild()));
 +        if (ModRegistry.hasChannel()) {
 +            addRow(ModStrings.t("Канал галочок", "Канал галочек", "Badges channel"), "@" + ModRegistry.channelName(), false, v -> copy("@" + ModRegistry.channelName()));
-+            addRow(ModStrings.t("Зберегти галочки", "Сохранить галочки", "Save badges"), "", false, v -> org.telegram.ui.Wallet.CardStudio.confirmSharing(context,currentAccount,ModBadges::publishAll));
++            addRow(ModStrings.t("Опублікувати галочки з ID", "Опубликовать галочки с ID", "Publish badges with IDs"), "", false, v -> ModBadges.publishAll());
 +        }
 +        addRow(ModStrings.t("Копіювати список галочок", "Копировать список галочек", "Copy the badge list"), "", false, v -> {
 +            AndroidUtilities.addToClipboard(ModBadges.exportList());
@@ -29357,10 +29419,10 @@ index a59b40c09f142c42d3e949b4afdb7247bac3c632..8e3a1715fd6515e354b5f4e1f11f1de0
  
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardPost.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardPost.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..913740eb2106faee3418937db19f5755eff9e88d
+index 0000000000000000000000000000000000000000..bd6e04215acc864e7713a694a8b2c54fcfadb151
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardPost.java
-@@ -0,0 +1,459 @@
+@@ -0,0 +1,482 @@
 +package org.telegram.ui.Wallet;
 +
 +import org.telegram.tlgen.*;
@@ -29395,6 +29457,7 @@ index 0000000000000000000000000000000000000000..913740eb2106faee3418937db19f5755
 +            viewer=owner;chat=value;when=android.os.SystemClock.elapsedRealtime();
 +        }
 +    }
++    private static final java.util.Map<String,java.util.ArrayList<Resolved>> resolvingChannels=new java.util.HashMap<>();
 +    static void resolve(int account,boolean refresh,Resolved callback){
 +        long viewer=UserConfig.getInstance(account).getClientUserId();
 +        if(viewer<=0){callback.accept(null);return;}
@@ -29403,6 +29466,27 @@ index 0000000000000000000000000000000000000000..913740eb2106faee3418937db19f5755
 +                android.os.SystemClock.elapsedRealtime()-entry.when<60000){
 +            callback.accept(entry.chat);return;
 +        }
++        String token=account+":"+viewer+":"+refresh;
++        java.util.ArrayList<Resolved> waiting=resolvingChannels.get(token);
++        if(waiting!=null){waiting.add(callback);return;}
++        java.util.ArrayList<Resolved> group=new java.util.ArrayList<>();
++        group.add(callback);
++        resolvingChannels.put(token,group);
++        Handler ui=new Handler(Looper.getMainLooper());
++        Runnable timeout=()->{
++            if(resolvingChannels.get(token)!=group)return;
++            resolvingChannels.remove(token);
++            for(Resolved r:group)r.accept(null);
++        };
++        ui.postDelayed(timeout,12000);
++        resolveChannel(account,viewer,chat->{
++            if(resolvingChannels.get(token)!=group)return;
++            ui.removeCallbacks(timeout);
++            resolvingChannels.remove(token);
++            for(Resolved r:group)r.accept(chat);
++        });
++    }
++    private static void resolveChannel(int account,long viewer,Resolved callback){
 +        TLMethod_contacts_resolveUsername req=new TLMethod_contacts_resolveUsername();
 +        req.username=CHANNEL;
 +        ConnectionsManager.getInstance(account).sendRequest(req,(answer,error)->
@@ -29534,6 +29618,7 @@ index 0000000000000000000000000000000000000000..913740eb2106faee3418937db19f5755
 +            };
 +    private static String indexKey(long viewer,long channel,long id){return viewer+":"+channel+":"+id;}
 +    static void clearViewer(long viewer){
++        for(Integer account:new java.util.ArrayList<>(channels.keySet()))if(channels.get(account).viewer==viewer)channels.remove(account);
 +        for(String k:new java.util.ArrayList<>(latest.keySet()))if(k.startsWith(viewer+":"))latest.remove(k);
 +    }
 +    static boolean index(int account,TLGen_Chat chat,TLRPC.Message m){
@@ -29822,10 +29907,10 @@ index 0000000000000000000000000000000000000000..913740eb2106faee3418937db19f5755
 +}
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardStudio.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardStudio.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..0622697078e679122f4363e93a12c6785f3d1898
+index 0000000000000000000000000000000000000000..ad0cd637e76754d4ea5617d72a523d9005a22150
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/CardStudio.java
-@@ -0,0 +1,1176 @@
+@@ -0,0 +1,1159 @@
 +package org.telegram.ui.Wallet;
 +
 +import org.telegram.tlgen.*;
@@ -29862,6 +29947,7 @@ index 0000000000000000000000000000000000000000..0622697078e679122f4363e93a12c678
 +    interface Result { void accept(Bitmap b); }
 +    public static void logout(android.content.Context context,long id){
 +        if(id<=0)return;
++        NamePaper.logout(context,id);
 +        new android.os.Handler(android.os.Looper.getMainLooper()).post(()->{forget(id);CardPost.clearViewer(id);ProfileBanner.clearViewer(id);});
 +        android.content.SharedPreferences store=context.getSharedPreferences("card-studio",0);
 +        android.content.SharedPreferences.Editor options=store.edit().remove("share-v1-"+id).remove("banner-edit"+id).remove("hasLayers"+id).remove("shared"+id).remove("auto"+id)
@@ -29972,8 +30058,10 @@ index 0000000000000000000000000000000000000000..0622697078e679122f4363e93a12c678
 +    // The badge reader already fetched these messages. Index the captions on
 +    // the UI thread, but download PNGs only when a profile actually needs one.
 +    public static void refreshChannel(int account){
-+        CardPost.refreshChannel(account);
-+        org.telegram.messenger.AndroidUtilities.runOnUIThread(()->ProfileBanner.preload(account,UserConfig.getInstance(account).getClientUserId()));
++        org.telegram.messenger.AndroidUtilities.runOnUIThread(()->{
++            CardPost.refreshChannel(account);
++            ProfileBanner.preload(account,UserConfig.getInstance(account).getClientUserId());
++        });
 +    }
 +    public static void badgeHistory(int account,TLGen_Chat chat,java.util.List<TLRPC.Message> page){
 +        if(chat==null || !chat.broadcast || !CardPost.CHANNEL.equalsIgnoreCase(
@@ -29988,6 +30076,7 @@ index 0000000000000000000000000000000000000000..0622697078e679122f4363e93a12c678
 +                if(owner!=0 && CardPost.advances(msg,updates.get(owner)))updates.put(owner,msg);
 +            }
 +            for(TLRPC.Message msg:updates.values())CardPost.announce(account,chat,msg);
++            ProfileBanner.indexed(account,viewer,chat,updates);
 +        });
 +    }
 +    static void channelUpdate(int account,long id,TLGen_Chat chat,TLRPC.Message msg){
@@ -30292,6 +30381,9 @@ index 0000000000000000000000000000000000000000..0622697078e679122f4363e93a12c678
 +        dx=dy=0;zoom=1;if(zoomBar!=null)zoomBar.setProgress(0);
 +        paths.clear();pens.clear();board.invalidate();
 +    }
++    static String publicAction(){
++        return t("Опублікувати з ID","Опубликовать с ID","Publish with ID");
++    }
 +    public static String title(){return t("Дизайн картки","Дизайн карты","Card design");}
 +    private final boolean banner;
 +    private final int cropW,cropH;
@@ -30436,7 +30528,7 @@ index 0000000000000000000000000000000000000000..0622697078e679122f4363e93a12c678
 +        top.addView(titleView,new LinearLayout.LayoutParams(0,-2,1));
 +        LinearLayout footer=new LinearLayout(a);
 +        footer.setPadding(dp(13),dp(4),dp(13),dp(10));
-+        TextView publish=button(footer,t("Зберегти","Сохранить","Save"),this::save);
++        TextView publish=button(footer,publicAction(),this::save);
 +        styleButton(publish,true);publish.setTextSize(16);publish.setMinHeight(dp(52));
 +        publish.getLayoutParams().width=-1;
 +        layout.addView(top,-1,-2);
@@ -30671,30 +30763,6 @@ index 0000000000000000000000000000000000000000..0622697078e679122f4363e93a12c678
 +            notice(t("Виберіть фото або відео","Выберите фото или видео","Choose a photo or video"));
 +            return;
 +        }
-+        confirmSharing(a,account,this::saveConfirmed);
-+    }
-+    public static void confirmSharing(android.content.Context context,int account,Runnable action){
-+        long viewer=UserConfig.getInstance(account).getClientUserId();
-+        if(viewer<=0)return;
-+        android.content.SharedPreferences store=context.getSharedPreferences("card-studio",0);
-+        String key="share-v1-"+viewer;
-+        if(store.getBoolean(key,false)){action.run();return;}
-+        new org.telegram.ui.ActionBar.AlertDialog.Builder(context)
-+            .setTitle(t("Синхронізація SKgram","Синхронизация SKgram","SKgram sync"))
-+            .setMessage("@"+CardPost.SETTINGS_BOT+t(
-+                " відкрито публікуватиме Telegram ID та збережені зміни (банери, картки, імена, галочки й порядок подарунків) у @",
-+                " будет открыто публиковать Telegram ID и сохранённые изменения (баннеры, карты, имена, галочки и порядок подарков) в @",
-+                " will publicly post Telegram IDs and saved changes (banners, cards, usernames, badges and gift order) in @")+CardPost.CHANNEL)
-+            .setNegativeButton(t("Скасувати","Отмена","Cancel"),null)
-+            .setPositiveButton(t("Дозволити","Разрешить","Allow"),(d,w)->{
-+                if(UserConfig.getInstance(account).getClientUserId()!=viewer)return;
-+                store.edit().putBoolean(key,true).apply();
-+                action.run();
-+            }).show();
-+    }
-+    private void saveConfirmed(){
-+        int account=fragment.getCurrentAccount();
-+        if(busy || !showing() || UserConfig.getInstance(account).getClientUserId()!=id)return;
 +        Bitmap layers=original?null:banner?sheet():layered();
 +        if(banner){
 +            long edit=org.telegram.messenger.Utilities.random.nextLong();
@@ -31275,10 +31343,10 @@ index 0000000000000000000000000000000000000000..eec17e6e31cefd4d4df926d13d4c2408
 +}
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/NamePaper.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/NamePaper.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..746cf05c8ce97db50b385d217f61c671bcebf11a
+index 0000000000000000000000000000000000000000..1d19bc1f779959e16f938f7d76d21747b59b9fb2
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/NamePaper.java
-@@ -0,0 +1,466 @@
+@@ -0,0 +1,510 @@
 +package org.telegram.ui.Wallet;
 +
 +import android.app.Activity;
@@ -31317,7 +31385,37 @@ index 0000000000000000000000000000000000000000..746cf05c8ce97db50b385d217f61c671
 +    private Picker picker;
 +    private final Map<String,ArrayList<Ready>> loading=new HashMap<>();
 +    private static final android.util.LruCache<String,Style> colors=new android.util.LruCache<>(96);
-+    private static final android.util.LruCache<String,String> choices=new android.util.LruCache<>(128);
++    private final android.content.SharedPreferences store;
++    private boolean waitingForNames;
++    private int revision;
++    private int localTime;
++    private static String prefs(long viewer){return "sk-namepaper-v2-"+viewer;}
++    static void logout(Context context,long viewer){
++        context.getSharedPreferences(prefs(viewer),0).edit().clear().apply();
++        AndroidUtilities.runOnUIThread(()->{
++            for(String k:colors.snapshot().keySet())if(k.contains(":"+viewer+":"))colors.remove(k);
++        });
++    }
++    private void remember(String value,Style style,int post,int local){
++        if(viewer<=0 || viewer!=UserConfig.getInstance(account).getClientUserId())return;
++        revision=post;localTime=local;
++        String data=value+"|"+post+"|"+local;
++        if(style!=null)data+="|"+style.center+"|"+style.edge+"|"+style.pattern+"|"+style.ink;
++        if(!data.equals(store.getString(key,"")))store.edit().putString(key,data).apply();
++    }
++    private void restore(){
++        String[] data=store.getString(key,"").split("[|]");
++        if(data.length<3)return;
++        try{
++            revision=Integer.parseInt(data[1]);localTime=Integer.parseInt(data[2]);
++            if(data.length!=7 || !data[0].matches("[12] [a-z0-9_]{1,32}"))return;
++            Style style=new Style();
++            style.assigned=owner;
++            style.center=Integer.parseInt(data[3]);style.edge=Integer.parseInt(data[4]);
++            style.pattern=Integer.parseInt(data[5]);style.ink=Integer.parseInt(data[6]);
++            current=style;applied=data[0];
++        }catch(NumberFormatException invalid){store.edit().remove(key).apply();}
++    }
 +    private static final class Style extends TLObject {
 +        long assigned, time;
 +        int center,edge,pattern,ink;
@@ -31341,6 +31439,8 @@ index 0000000000000000000000000000000000000000..746cf05c8ce97db50b385d217f61c671
 +        account=a;owner=uid;viewer=UserConfig.getInstance(a).getClientUserId();
 +        key=a+":"+viewer+":"+uid+":";
 +        this.redraw=redraw;
++        store=org.telegram.messenger.ApplicationLoader.applicationContext.getSharedPreferences(prefs(viewer),0);
++        restore();
 +    }
 +    private boolean live(){return !dead && viewer>0 && viewer==UserConfig.getInstance(account).getClientUserId();}
 +    public void destroy(){dead=true;if(motion!=null)motion.cancel();if(picker!=null)picker.dismiss();loading.clear();}
@@ -31381,7 +31481,19 @@ index 0000000000000000000000000000000000000000..746cf05c8ce97db50b385d217f61c671
 +                Style s=verified(response);
 +                if(s!=null && s.assigned==owner && names().contains(name)){
 +                    s.time=SystemClock.elapsedRealtime();colors.put(key+name,s);
-+                }else{colors.remove(key+name);s=null;}
++                }else{
++                    if(response instanceof TLGen_fragment_CollectibleInfo){
++                        TLGen_fragment_CollectibleInfo info=(TLGen_fragment_CollectibleInfo)response;
++                        if(info.assigned_to!=null && info.assigned_to.user_id!=owner){
++                            colors.remove(key+name);
++                            if(current!=null && applied.substring(2).equals(name)){
++                                remember("reset",null,revision,0);
++                                transition(null,"");
++                            }
++                        }
++                    }
++                    s=null;
++                }
 +                for(Ready r:waiters)r.done(s);
 +            }));
 +    }
@@ -31390,7 +31502,8 @@ index 0000000000000000000000000000000000000000..746cf05c8ce97db50b385d217f61c671
 +    private float progress=1f;
 +    private android.animation.ValueAnimator motion;
 +    private void transition(Style next,String value){
-+        if(current==next && applied.equals(value))return;
++        if(applied.equals(value) && (current==next || current!=null && next!=null &&
++                current.center==next.center && current.edge==next.edge && current.pattern==next.pattern && current.ink==next.ink))return;
 +        if(motion!=null)motion.cancel();
 +        previous=current;wasFull=applied.startsWith("2 ");
 +        current=next;applied=value;progress=0;
@@ -31416,36 +31529,32 @@ index 0000000000000000000000000000000000000000..746cf05c8ce97db50b385d217f61c671
 +        int to=current!=null && applied.startsWith("2 ")?glass(current):base;
 +        return androidx.core.graphics.ColorUtils.blendARGB(from,to,progress);
 +    }
-+    private void apply(String value){
++    private void apply(String value,int post){
 +        int token=++generation;
 +        if(value.equals("reset")){
-+            choices.remove(key);transition(null,"");return;
++            remember(value,null,post,0);transition(null,"");return;
 +        }
 +        String name=value.substring(2);
++        if(!names().contains(name)){waitingForNames=true;return;}
 +        palette(name,false,s->{
-+            if(!live() || token!=generation)return;
-+            transition(s,s==null?"":value);
-+            if(s!=null)choices.put(key,value);else choices.remove(key);
-+            redraw.run();
++            if(!live() || token!=generation || s==null || post<revision)return;
++            remember(value,s,post,0);
++            transition(s,value);
 +        });
 +    }
 +    public void warm(){
-+        if(!live())return;
++        if(!live() || searching || pending!=null || sending)return;
 +        ArrayList<String> all=names();
-+        if(all.isEmpty()){
-+            if(current!=null)apply("reset");
-+            return;
-+        }
++        if(checked!=0 && SystemClock.elapsedRealtime()-checked<12000 && !waitingForNames)return;
++        waitingForNames=false;
++        if(all.isEmpty() && current==null){waitingForNames=true;return;}
 +        if(owner==viewer && checked==0)for(int i=0;i<Math.min(3,all.size());i++)palette(all.get(i),false,s->{});
-+        if(current!=null && !all.contains(applied.substring(2)))apply("reset");
-+        if(searching || pending!=null || SystemClock.elapsedRealtime()-checked<12000 && checked!=0)return;
-+        String saved=choices.get(key);
-+        if(saved!=null)apply(saved);
 +        search();
 +    }
 +    private void search(){
 +        if(!live() || searching)return;
 +        searching=true;checked=SystemClock.elapsedRealtime();
++        int started=generation;
 +        CardPost.resolve(account,false,chat->{
 +            if(!live() || chat==null){searching=false;return;}
 +            String tag="#SKgramName"+owner;
@@ -31454,19 +31563,21 @@ index 0000000000000000000000000000000000000000..746cf05c8ce97db50b385d217f61c671
 +            req.filter=new TLGen_MessagesFilter_inputMessagesFilterEmpty();req.limit=8;
 +            ConnectionsManager.getInstance(account).sendRequest(req,(res,err)->AndroidUtilities.runOnUIThread(()->{
 +                searching=false;
-+                if(!live() || !(res instanceof TLGen_messages_Messages))return;
-+                int best=0;String value="reset";
++                if(!live() || started!=generation || sending || !(res instanceof TLGen_messages_Messages))return;
++                int best=0,stamp=0;String value=null;
 +                for(TLRPC.Message m:((TLGen_messages_Messages)res).messages){
 +                    if(m==null || m.peer_id==null || m.peer_id.channel_id!=chat.id || m.id<=best ||
 +                            m.message==null || !m.message.startsWith(tag+" "))continue;
 +                    String payload=m.message.substring(tag.length()+1);
-+                    if(payload.matches("reset|[12] [a-z0-9_]{1,32}")){best=m.id;value=payload;}
++                    if(payload.matches("reset|[12] [a-z0-9_]{1,32}")){best=m.id;stamp=CardPost.stamp(m);value=payload;}
 +                }
++                // Missing search results and older posts are not reset commands.
++                if(best==0 || best<revision || localTime>0 && (stamp<localTime || best==revision))return;
 +                if(pending!=null){
-+                    if(!pending.equals(value) || best==0)return;
++                    if(!pending.equals(value))return;
 +                    pending=null;
 +                }
-+                apply(value);
++                apply(value,best);
 +            }));
 +        });
 +    }
@@ -31483,9 +31594,7 @@ index 0000000000000000000000000000000000000000..746cf05c8ce97db50b385d217f61c671
 +        toast(a,t("Не вдалося зберегти фон. Перевірте ім’я та бота.","Не удалось сохранить фон. Проверьте имя и бота.","Could not save. Check the username and bot."));
 +    }
 +    private void publish(Activity a,String value){
-+        CardStudio.confirmSharing(a,account,()->sendConfirmed(a,value));
-+    }
-+    private void sendConfirmed(Activity a,String value){
++
 +        if(sending || !live() || owner!=viewer || pending!=null)return;
 +        sending=true;
 +        Ready send=s->{
@@ -31497,12 +31606,15 @@ index 0000000000000000000000000000000000000000..746cf05c8ce97db50b385d217f61c671
 +                req.message="/skgram_name_v1 "+value;
 +                req.random_id=org.telegram.messenger.Utilities.random.nextLong();
 +                req.no_webpage=true;req.silent=true;
++                int sentAt=ConnectionsManager.getInstance(account).getCurrentTime();
 +                ConnectionsManager.getInstance(account).sendRequest(req,(res,err)->AndroidUtilities.runOnUIThread(()->{
 +                    sending=false;
-+                    if(!live())return;
 +                    if(err!=null || res==null){failed(a);return;}
++                    ++generation;
++                    remember(value,s,revision,sentAt);
++                    if(!live())return;
 +                    pending=value;
-+                    apply(value);
++                    transition(s,s==null?"":value);
 +                    for(int delay:new int[]{1600,4800,11500})AndroidUtilities.runOnUIThread(()->{
 +                        if(live() && value.equals(pending))search();
 +                    },delay);
@@ -31711,7 +31823,7 @@ index 0000000000000000000000000000000000000000..746cf05c8ce97db50b385d217f61c671
 +            previewParams.setMargins(0,dp(12),0,dp(4));box.addView(preview,previewParams);
 +            status=label(box,"",14);status.setTextColor(dark?0xffbdc9e0:0xff53647d);
 +            LinearLayout options=new LinearLayout(a);options.setOrientation(LinearLayout.VERTICAL);box.addView(options,-1,-2);
-+            save=button(box,t("Зберегти","Сохранить","Save"),()->{
++            save=button(box,CardStudio.publicAction(),()->{
 +                if(style!=null){dismiss();publish(a,(full?"2 ":"1 ")+selected);}
 +            },false);tint(save,true);
 +            LinearLayout footer=new LinearLayout(a);box.addView(footer,-1,-2);
@@ -31747,10 +31859,10 @@ index 0000000000000000000000000000000000000000..746cf05c8ce97db50b385d217f61c671
 +}
 diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Wallet/ProfileBanner.java b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/ProfileBanner.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..04eb88c02476be3c053517b54ec46bbc07b9b94e
+index 0000000000000000000000000000000000000000..4b00f656d586bbce2b8d8d01e5467be0bed51fc8
 --- /dev/null
 +++ b/TMessagesProj/src/main/java/org/telegram/ui/Wallet/ProfileBanner.java
-@@ -0,0 +1,250 @@
+@@ -0,0 +1,354 @@
 +package org.telegram.ui.Wallet;
 +
 +import android.content.Intent;
@@ -31788,11 +31900,86 @@ index 0000000000000000000000000000000000000000..04eb88c02476be3c053517b54ec46bbc
 +    private static final Map<String,List<ProfileBanner>> pending=new HashMap<>();
 +    private static final java.util.concurrent.ExecutorService disk=java.util.concurrent.Executors.newSingleThreadExecutor();
 +    private final String cacheKey;
++    // One history page for the visible dialogs, never a search per row.
++    private static final class Hint {
++        final int account;
++        final long viewer,owner;
++        Hint(int a,long v,long o){account=a;viewer=v;owner=o;}
++    }
++    private static final class Page {
++        long viewer,when;
++        org.telegram.tlgen.TLGen_Chat chat;
++        Map<Long,org.telegram.tgnet.TLRPC.Message> updates;
++    }
++    private static final Map<View,Hint> hints=new WeakHashMap<>();
++    private static final Map<Integer,Page> pages=new HashMap<>();
++    private static final android.util.LruCache<String,Long> checked=new android.util.LruCache<>(128);
++    private static final android.util.LruCache<String,Long> tried=new android.util.LruCache<>(128);
++    private static final Set<String> speculative=new HashSet<>();
++    private static int warming;
++    public static void forgetHint(View row){hints.remove(row);}
++    public static void hint(View row,int account,long owner){
++        long viewer=UserConfig.getInstance(account).getClientUserId();
++        if(viewer<=0 || owner<=0)return;
++        hints.put(row,new Hint(account,viewer,owner));
++        long now=android.os.SystemClock.elapsedRealtime();
++        Page page=pages.get(account);
++        if(page==null || page.viewer!=viewer || now-page.when>60000){
++            page=new Page();page.viewer=viewer;page.when=now;
++            pages.put(account,page);
++            CardPost.refreshChannel(account);
++        }
++        pump();
++    }
++    static void indexed(int account,long viewer,org.telegram.tlgen.TLGen_Chat chat,Map<Long,org.telegram.tgnet.TLRPC.Message> updates){
++        Page page=new Page();
++        page.viewer=viewer;page.when=android.os.SystemClock.elapsedRealtime();
++        page.chat=chat;page.updates=updates;pages.put(account,page);
++        pump();
++    }
++    private static void pump(){
++        if(warming>=2)return;
++        long now=android.os.SystemClock.elapsedRealtime();
++        for(Map.Entry<View,Hint> entry:hints.entrySet()){
++            View row=entry.getKey();
++            Hint h=entry.getValue();
++            if(row==null || !row.isShown() || row.getWindowVisibility()!=View.VISIBLE ||
++                    UserConfig.getInstance(h.account).getClientUserId()!=h.viewer)continue;
++            String key=h.viewer+":"+h.account+":"+h.owner;
++            if(pending.containsKey(key))continue;
++            Page page=pages.get(h.account);
++            org.telegram.tgnet.TLRPC.Message hit=page==null || page.viewer!=h.viewer || page.updates==null?null:page.updates.get(-h.owner);
++            Cached old=recent.get(key);
++            if(old!=null && (hit==null || old.stamp>CardPost.stamp(hit) || old.stamp==CardPost.stamp(hit) && old.id>=hit.id))continue;
++            String attempt=key+(hit==null?":disk":":"+hit.id+":"+CardPost.stamp(hit));
++            Long last=tried.get(attempt);
++            if(last!=null && now-last<60000)continue;
++            tried.put(attempt,now);
++            warming++;
++            if(hit==null){
++                disk.execute(()->{
++                    try{restore(key,null);}
++                    finally{AndroidUtilities.runOnUIThread(ProfileBanner::nextHint);}
++                });
++            }else{
++                speculative.add(key);
++                request(h.account,h.owner,key,null,page.chat,hit);
++            }
++            if(warming>=2)return;
++        }
++    }
++    private static void nextHint(){
++        warming--;
++        pump();
++    }
 +    private static File directory(){
 +        return new File(org.telegram.messenger.ApplicationLoader.applicationContext.getCacheDir(),"profile-banners-v1");
 +    }
 +    static void clearViewer(long viewer){
 +        String prefix=viewer+":";
++        for(Integer a:new ArrayList<>(pages.keySet()))if(pages.get(a).viewer==viewer)pages.remove(a);
++        for(String key:checked.snapshot().keySet())if(key.startsWith(prefix))checked.remove(key);
++        for(String key:tried.snapshot().keySet())if(key.startsWith(prefix))tried.remove(key);
 +        for(String key:recent.snapshot().keySet())if(key.startsWith(prefix))recent.remove(key);
 +        for(String key:new ArrayList<>(pending.keySet()))if(key.startsWith(prefix))pending.remove(key);
 +        disk.execute(()->{
@@ -31830,6 +32017,12 @@ index 0000000000000000000000000000000000000000..04eb88c02476be3c053517b54ec46bbc
 +            if(image==null || image.getWidth()!=1008 || image.getHeight()!=615)return;
 +            Cached value=new Cached(image,stamp,id);
 +            AndroidUtilities.runOnUIThread(()->{
++                if(listeners==null){
++                    if(recent.get(key)!=null || pending.containsKey(key))return;
++                    for(Hint h:hints.values())if((h.viewer+":"+h.account+":"+h.owner).equals(key) &&
++                            UserConfig.getInstance(h.account).getClientUserId()==h.viewer){recent.put(key,value);break;}
++                    return;
++                }
 +                if(pending.get(key)!=listeners || recent.get(key)!=null)return;
 +                recent.put(key,value);
 +                for(ProfileBanner b:listeners)b.showCached(value);
@@ -31846,9 +32039,15 @@ index 0000000000000000000000000000000000000000..04eb88c02476be3c053517b54ec46bbc
 +        long viewer=UserConfig.getInstance(account).getClientUserId();
 +        if(viewer<=0 || owner<=0)return;
 +        String key=viewer+":"+account+":"+owner;
-+        if(recent.get(key)==null && pending.size()<5)request(account,owner,key,null);
++        Long last=checked.get(key);
++        if(recent.get(key)==null && pending.size()<5 && (last==null || android.os.SystemClock.elapsedRealtime()-last>30000))
++            request(account,owner,key,null);
 +    }
 +    private static void request(int account,long owner,String key,ProfileBanner listener){
++        request(account,owner,key,listener,null,null);
++    }
++    private static void request(int account,long owner,String key,ProfileBanner listener,
++            org.telegram.tlgen.TLGen_Chat chat,org.telegram.tgnet.TLRPC.Message hit){
 +        List<ProfileBanner> active=pending.get(key);
 +        if(active!=null){
 +            if(listener!=null && !active.contains(listener))active.add(listener);
@@ -31858,8 +32057,13 @@ index 0000000000000000000000000000000000000000..04eb88c02476be3c053517b54ec46bbc
 +        if(listener!=null)listeners.add(listener);
 +        pending.put(key,listeners);
 +        if(recent.get(key)==null)disk.execute(()->restore(key,listeners));
-+        new CardPost(account,(bitmap,reset,stamp,id)->{
++        CardPost task=new CardPost(account,(bitmap,reset,stamp,id)->{
++            if(hit!=null){
++                speculative.remove(key);
++                AndroidUtilities.runOnUIThread(ProfileBanner::nextHint,1);
++            }
 +            if(pending.get(key)!=listeners)return;
++            if(hit==null && (bitmap!=null || reset))checked.put(key,android.os.SystemClock.elapsedRealtime());
 +            Cached value=recent.get(key);
 +            if((bitmap!=null || reset) && (value==null || stamp>value.stamp || (stamp==value.stamp && id>value.id))){
 +                value=new Cached(reset?null:bitmap,stamp,id);
@@ -31869,7 +32073,9 @@ index 0000000000000000000000000000000000000000..04eb88c02476be3c053517b54ec46bbc
 +            // Offline failures can beat the disk read. Drain that read before releasing subscribers.
 +            if(value==null)disk.execute(()->AndroidUtilities.runOnUIThread(()->complete(key,listeners)));
 +            else complete(key,listeners);
-+        }).fetch(-owner);
++        });
++        if(hit!=null)task.direct(chat,-owner,hit);
++        else task.fetch(-owner);
 +    }
 +    private static void complete(String key,List<ProfileBanner> listeners){
 +        if(pending.get(key)!=listeners)return;
@@ -31881,9 +32087,9 @@ index 0000000000000000000000000000000000000000..04eb88c02476be3c053517b54ec46bbc
 +            if(b.again){b.again=false;b.refresh();}
 +        }
 +    }
-+    private final Runnable reload=this::refresh;
++    private final Runnable reload=()->refresh(true);
 +    private final Runnable resumeCheck=()->{
-+        if(valid() && !this.loading) refresh();
++        if(valid() && !this.loading) refresh(false);
 +    };
 +    public void onResume(){
 +        header.removeCallbacks(resumeCheck);
@@ -31933,18 +32139,28 @@ index 0000000000000000000000000000000000000000..04eb88c02476be3c053517b54ec46bbc
 +        Cached cached=recent.get(cacheKey);
 +        if(cached!=null)showCached(cached);
 +        if(pending.containsKey(cacheKey)){
++            again=speculative.contains(cacheKey);
 +            loading=true;
 +            request(account,owner,cacheKey,this);
 +        }
 +        watch=new CardPost.Watch(view,account,-owner);
-+        watch.start(reload);
++        watch.start(new Runnable(){
++            boolean first=true;
++            @Override public void run(){
++                refresh(!first);
++                first=false;
++            }
++        });
 +    }
 +    private boolean valid(){
 +        return !closed && viewer>0 && UserConfig.getInstance(account).getClientUserId()==viewer;
 +    }
-+    private void refresh(){
++    private void refresh(){refresh(true);}
++    private void refresh(boolean force){
 +        if(!valid() || !header.isShown())return;
-+        if(loading){again=true;return;}
++        if(loading){again|=force || speculative.contains(cacheKey);return;}
++        Long last=checked.get(cacheKey);
++        if(!force && last!=null && android.os.SystemClock.elapsedRealtime()-last<10000 && recent.get(cacheKey)!=null)return;
 +        loading=true;
 +        request(account,owner,cacheKey,this);
 +    }
