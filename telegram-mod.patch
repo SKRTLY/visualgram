@@ -49241,7 +49241,7 @@ index 2e97ad7beb59de973f81608f4f23eb2a87d868c0..b9c646fefeead8e76ecd26277c1c5384
          <item name="android:textViewStyle">@style/MyTextViewStyle</item>
      </style>
 diff --git a/TMessagesProj_App/build.gradle b/TMessagesProj_App/build.gradle
-index 730e45cce92caf1ad4c0ea72360b08c34de5b0c7..06c5e0fcc3d2ab6520a347048673ad5b943fd0c5 100644
+index 730e45cce92caf1ad4c0ea72360b08c34de5b0c7..9a3b36b682990f793ded95fc16b02e2a9fcb6398 100644
 --- a/TMessagesProj_App/build.gradle
 +++ b/TMessagesProj_App/build.gradle
 @@ -120,13 +120,13 @@ android {
@@ -49256,7 +49256,7 @@ index 730e45cce92caf1ad4c0ea72360b08c34de5b0c7..06c5e0fcc3d2ab6520a347048673ad5b
          afat {
              ndk {
 -                abiFilters "armeabi-v7a", "arm64-v8a", "x86", "x86_64"
-+                abiFilters "arm64-v8a", "x86_64"
++                abiFilters "arm64-v8a"
              }
              sourceSets.debug {
                  manifest.srcFile '../TMessagesProj/config/debug/AndroidManifest_SDK23.xml'

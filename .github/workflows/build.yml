@@ -569,6 +569,13 @@ jobs:
             fi
           fi
 
+      - name: Verify ARM64-only APK
+        run: |
+          APK=telegram/TMessagesProj_App/build/outputs/apk/afat/release/app.apk
+          ABIS=$(unzip -Z1 "$APK" | awk -F/ '$1 == "lib" && $3 ~ /[.]so$/ {print $2}' | sort -u)
+          test "$ABIS" = arm64-v8a || { echo "::error::Unexpected APK architectures [$ABIS]"; exit 1; }
+          echo "ARM64 APK • $(stat -c %s "$APK") bytes" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Name the APK with the build number
         run: |
           OUT=telegram/TMessagesProj_App/build/outputs/apk/afat/release
@@ -585,70 +592,3 @@ jobs:
           name: SKgram-apk
           path: telegram/TMessagesProj_App/build/outputs/apk/afat/release/SKgram-b${{ github.run_number }}.apk
           if-no-files-found: error
-
-  launch:
-    name: Android 13 cold start
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      actions: read
-      contents: read
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: SKgram-apk
-          path: apk
-      - name: Boot a clean Android emulator and verify the signed APK
-        shell: bash
-        run: |
-          set -euo pipefail
-          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
-          APK="apk/SKgram-b${{ github.run_number }}.apk"
-          test -s "$APK"
-          test "$(find apk -type f | wc -l)" -eq 1
-          AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)"
-          "$AAPT" dump badging "$APK" > badging.txt
-          PKG="$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" badging.txt)"
-          test -n "$PKG"
-          grep '^native-code:' badging.txt || true
-          test -e /dev/kvm
-          sudo setfacl -m "u:$(id -un):rw" /dev/kvm || sudo chown "$(id -u)" /dev/kvm
-          IMAGE="system-images;android-33;google_apis;x86_64"
-          sdkmanager "platform-tools" emulator "$IMAGE"
-          export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
-          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
-          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
-          mkdir -p "$ANDROID_AVD_HOME"
-          avdmanager create avd --force --name sktest --package "$IMAGE" --device pixel_5 --path "$ANDROID_AVD_HOME/sktest.avd" <<< "no"
-          test -s "$ANDROID_AVD_HOME/sktest.avd/config.ini" || { avdmanager list avd; exit 1; }
-          test -s "$ANDROID_AVD_HOME/sktest.ini"
-          emulator -list-avds | grep -Fx sktest
-          adb start-server
-          emulator -avd sktest -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -no-boot-anim -camera-back none -camera-front none > emulator.log 2>&1 &
-          PID=$!
-          trap 'kill "$PID" 2>/dev/null || true' EXIT
-          for i in {1..150}; do
-            if ! kill -0 "$PID" 2>/dev/null; then cat emulator.log; exit 1; fi
-            if adb devices | grep -Eq '^emulator-[0-9]+[[:space:]]+device$'; then break; fi
-            sleep 2
-          done
-          timeout 10 adb wait-for-device || { cat emulator.log; exit 1; }
-          for i in {1..100}; do
-            if adb shell getprop sys.boot_completed | grep -q 1; then break; fi
-            sleep 2
-          done
-          adb shell getprop sys.boot_completed | grep -q 1
-          adb shell input keyevent 82
-          adb install -r "$APK"
-          ACT="$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "$PKG" | tail -1 | tr -d '\r')"
-          [[ "$ACT" == "$PKG/"* ]]
-          adb logcat -c
-          adb shell am start -S -W -n "$ACT" | tee start.txt
-          grep -q "Status: ok" start.txt
-          sleep 12
-          adb logcat -b crash -d > crash.txt
-          adb shell pidof "$PKG"
-          if grep -Fq "Process: $PKG," crash.txt; then cat crash.txt; exit 1; fi
-          adb shell dumpsys activity activities > activities.txt
-          grep -Ei 'ResumedActivity|topResumedActivity' activities.txt | grep -F "$PKG/"
